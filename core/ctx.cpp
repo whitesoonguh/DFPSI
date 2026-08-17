@@ -34,7 +34,7 @@ FHECTX initParams (
     // Make required rotation keys up to the dimension 
     if (rotKey) {
         std::vector<int> rotationFactors(dim-1);
-        iota(rotationFactors.begin(), rotationFactors.end(), 1);
+        std::iota(rotationFactors.begin(), rotationFactors.end(), 1);
         cc->EvalRotateKeyGen(keys.secretKey, rotationFactors);
     }
 
