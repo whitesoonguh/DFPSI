@@ -1,2 +1,1 @@
-# DFPSI
-Decoupled Fuzzy Private Set Intersection
+### To be written.
