@@ -1,15 +1,15 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16.3)
 
 project(DFPSI LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(BUILD_STATIC "Set to ON to link against static OpenFHE libraries" OFF)
 
 # Default dependency prefix produced by ./build_openfhe.sh.
 # Users with an external installation can override this with
-# -DDFPSI_OPENFHE_ROOT=<prefix>,
-# or pass -DOpenFHE_DIR=<directory containing OpenFHEConfig.cmake>.
+# -DDFPSI_OPENFHE_ROOT=<prefix>, or pass OpenFHE_DIR/HEXL_DIR directly.
 set(
     DFPSI_OPENFHE_ROOT
     "${PROJECT_SOURCE_DIR}/openfhe-configurator/openfhe-staging/install"
@@ -23,16 +23,10 @@ find_package(
     HINTS "${DFPSI_OPENFHE_ROOT}/lib/OpenFHE"
 )
 
-if(NOT OpenFHE_WITH_INTEL_HEXL)
-    message(FATAL_ERROR
-        "DFPSI expects an OpenFHE build with Intel HEXL enabled. "
-        "Build the bundled dependency path with ./build_openfhe.sh or point "
-        "DFPSI_OPENFHE_ROOT/OpenFHE_DIR to a HEXL-enabled installation."
-    )
-endif()
-
 # OpenFHE's HEXL-enabled package exports OpenFHE_INTEL_HEXL_HINT_DIR.
-# Keep fallbacks for the default configurator install layout as well.
+# Keep fallbacks for the default configurator install layout as well.  A
+# separately installed HEXL remains supported even when OpenFHE itself was
+# built without the HEXL backend.
 find_package(
     HEXL 1.2.6 CONFIG REQUIRED
     HINTS
@@ -41,11 +35,15 @@ find_package(
         "${DFPSI_OPENFHE_ROOT}/lib/cmake/hexl"
 )
 
+if(NOT TARGET HEXL::hexl)
+    message(FATAL_ERROR "Intel HEXL not found")
+endif()
+
 message(STATUS "Found OpenFHE ${BASE_OPENFHE_VERSION}")
 message(STATUS "OpenFHE include directory: ${OpenFHE_INCLUDE}")
 message(STATUS "OpenFHE library directory: ${OpenFHE_LIBDIR}")
 message(STATUS "OpenFHE native backend size: ${OpenFHE_NATIVE_SIZE}")
-message(STATUS "Intel HEXL support: ${OpenFHE_WITH_INTEL_HEXL}")
+message(STATUS "Intel HEXL support in OpenFHE: ${OpenFHE_WITH_INTEL_HEXL}")
 
 # OpenFHE publishes compiler/linker flags through its package config.
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenFHE_CXX_FLAGS}")
@@ -61,12 +59,22 @@ include_directories(
 
 link_directories(${OpenFHE_LIBDIR})
 
-set(DFPSI_OPENFHE_LIBRARIES ${OpenFHE_SHARED_LIBRARIES})
-
-set(
-    CMAKE_EXE_LINKER_FLAGS
-    "${CMAKE_EXE_LINKER_FLAGS} ${OpenFHE_EXE_LINKER_FLAGS}"
-)
+# Preserve the repository's static/shared build mode.  This follows the
+# OpenFHE-HEXL user CMake pattern: static DFPSI linking requires an OpenFHE
+# installation that was itself built with static libraries enabled.
+if(BUILD_STATIC)
+    set(DFPSI_OPENFHE_LIBRARIES ${OpenFHE_STATIC_LIBRARIES})
+    set(
+        CMAKE_EXE_LINKER_FLAGS
+        "${CMAKE_EXE_LINKER_FLAGS} ${OpenFHE_EXE_LINKER_FLAGS} -static"
+    )
+else()
+    set(DFPSI_OPENFHE_LIBRARIES ${OpenFHE_SHARED_LIBRARIES})
+    set(
+        CMAKE_EXE_LINKER_FLAGS
+        "${CMAKE_EXE_LINKER_FLAGS} ${OpenFHE_EXE_LINKER_FLAGS}"
+    )
+endif()
 
 add_library(DFPSICORE
     core/ctx.cpp
