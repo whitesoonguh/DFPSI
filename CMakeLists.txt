@@ -1,112 +1,130 @@
-cmake_minimum_required (VERSION 3.5.1)
+cmake_minimum_required(VERSION 3.16)
 
-project(demo CXX)
+project(DFPSI LANGUAGES CXX)
+
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-option(BUILD_STATIC "Set to ON to include static versions of the library" OFF)
-
-find_package(HEXL 1.2.6 REQUIRED HINTS "${PROJECT_SOURCE_DIR}/openfhe-configurator/openfhe-staging/install/lib/cmake")
+# Default dependency prefix produced by ./build_openfhe.sh.
+# Users with an external installation can override this with
+# -DDFPSI_OPENFHE_ROOT=<prefix>,
+# or pass -DOpenFHE_DIR=<directory containing OpenFHEConfig.cmake>.
+set(
+    DFPSI_OPENFHE_ROOT
+    "${PROJECT_SOURCE_DIR}/openfhe-configurator/openfhe-staging/install"
+    CACHE PATH "OpenFHE/HEXL installation prefix"
+)
 
 find_package(OpenMP REQUIRED)
 
-find_package(OpenFHE CONFIG REQUIRED
-    PATHS "${PROJECT_SOURCE_DIR}/openfhe-configurator/openfhe-staging/openfhe-development/build"
-    NO_DEFAULT_PATH
+find_package(
+    OpenFHE CONFIG REQUIRED
+    HINTS "${DFPSI_OPENFHE_ROOT}/lib/OpenFHE"
 )
 
-if (OpenFHE_FOUND)
-    message(STATUS "FOUND PACKAGE OpenFHE")
-    message(STATUS "OpenFHE Version: ${BASE_OPENFHE_VERSION}")
-    message(STATUS "OpenFHE installed as shared libraries: ${OpenFHE_SHARED}")
-    message(STATUS "OpenFHE include files location: ${OpenFHE_INCLUDE}")
-    message(STATUS "OpenFHE lib files location: ${OpenFHE_LIBDIR}")
-    message(STATUS "OpenFHE Native Backend size: ${OpenFHE_NATIVE_SIZE}")
-else()
-    message(FATAL_ERROR "PACKAGE OpenFHE NOT FOUND")
+if(NOT OpenFHE_WITH_INTEL_HEXL)
+    message(FATAL_ERROR
+        "DFPSI expects an OpenFHE build with Intel HEXL enabled. "
+        "Build the bundled dependency path with ./build_openfhe.sh or point "
+        "DFPSI_OPENFHE_ROOT/OpenFHE_DIR to a HEXL-enabled installation."
+    )
 endif()
 
-# Use the compiler flags from OpenFHE
-set(CMAKE_CXX_FLAGS ${OpenFHE_CXX_FLAGS})
+# OpenFHE's HEXL-enabled package exports OpenFHE_INTEL_HEXL_HINT_DIR.
+# Keep fallbacks for the default configurator install layout as well.
+find_package(
+    HEXL 1.2.6 CONFIG REQUIRED
+    HINTS
+        "${OpenFHE_INTEL_HEXL_HINT_DIR}"
+        "${DFPSI_OPENFHE_ROOT}/lib/cmake"
+        "${DFPSI_OPENFHE_ROOT}/lib/cmake/hexl"
+)
 
-# Include paths for OpenFHE + (optionally) OpenMP
+message(STATUS "Found OpenFHE ${BASE_OPENFHE_VERSION}")
+message(STATUS "OpenFHE include directory: ${OpenFHE_INCLUDE}")
+message(STATUS "OpenFHE library directory: ${OpenFHE_LIBDIR}")
+message(STATUS "OpenFHE native backend size: ${OpenFHE_NATIVE_SIZE}")
+message(STATUS "Intel HEXL support: ${OpenFHE_WITH_INTEL_HEXL}")
+
+# OpenFHE publishes compiler/linker flags through its package config.
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenFHE_CXX_FLAGS}")
+
 include_directories(
-    ${OPENMP_INCLUDES}
     ${OpenFHE_INCLUDE}
     ${OpenFHE_INCLUDE}/third-party/include
     ${OpenFHE_INCLUDE}/core
+    ${OpenFHE_INCLUDE}/core/include
     ${OpenFHE_INCLUDE}/pke
     ${OpenFHE_INCLUDE}/binfhe
 )
 
-# # Where to find libraries
-link_directories(
-    ${OpenFHE_LIBDIR}
-    ${OPENMP_LIBRARIES}
+link_directories(${OpenFHE_LIBDIR})
+
+set(DFPSI_OPENFHE_LIBRARIES ${OpenFHE_SHARED_LIBRARIES})
+
+set(
+    CMAKE_EXE_LINKER_FLAGS
+    "${CMAKE_EXE_LINKER_FLAGS} ${OpenFHE_EXE_LINKER_FLAGS}"
 )
 
-# Handle static vs. shared linking with OpenFHE
-if(BUILD_STATIC)
-    set(CMAKE_EXE_LINKER_FLAGS "${OpenFHE_EXE_LINKER_FLAGS} -static")
-else()
-    set(CMAKE_EXE_LINKER_FLAGS "${OpenFHE_EXE_LINKER_FLAGS}")
-endif()
-
-### Libraries
-# Core
 add_library(DFPSICORE
-    ${PROJECT_SOURCE_DIR}/core/ctx.cpp
-    ${PROJECT_SOURCE_DIR}/core/exp_powers.cpp
-    ${PROJECT_SOURCE_DIR}/core/matmul.cpp
-    ${PROJECT_SOURCE_DIR}/core/poly.cpp
-    ${PROJECT_SOURCE_DIR}/core/polyeval.cpp
-)
-target_include_directories(DFPSICORE PUBLIC ${PROJECT_SOURCE_DIR})
-
-
-# Link OpenFHE
-target_link_libraries(DFPSICORE PUBLIC 
-    ${OpenFHE_SHARED_LIBRARIES} HEXL::hexl OpenMP::OpenMP_CXX
+    core/ctx.cpp
+    core/exp_powers.cpp
+    core/matmul.cpp
+    core/poly.cpp
+    core/polyeval.cpp
 )
 
+target_include_directories(
+    DFPSICORE
+    PUBLIC ${PROJECT_SOURCE_DIR}
+)
 
-# Hamming 
+target_link_libraries(
+    DFPSICORE
+    PUBLIC
+        ${DFPSI_OPENFHE_LIBRARIES}
+        HEXL::hexl
+        OpenMP::OpenMP_CXX
+)
+
 add_library(DFPSIHAM
-    ${PROJECT_SOURCE_DIR}/hamming/receiver.cpp
-    ${PROJECT_SOURCE_DIR}/hamming/sender.cpp
-    ${PROJECT_SOURCE_DIR}/hamming/utils.cpp
-    ${PROJECT_SOURCE_DIR}/hamming/test.cpp
+    hamming/receiver.cpp
+    hamming/sender.cpp
+    hamming/utils.cpp
+    hamming/test.cpp
 )
-target_include_directories(DFPSIHAM PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(DFPSIHAM PUBLIC DFPSICORE)
 
-# Cosine
+target_include_directories(
+    DFPSIHAM
+    PUBLIC ${PROJECT_SOURCE_DIR}
+)
+
+target_link_libraries(
+    DFPSIHAM
+    PUBLIC DFPSICORE
+)
+
 add_library(DFPSICOS
-    ${PROJECT_SOURCE_DIR}/cosine/receiver.cpp
-    ${PROJECT_SOURCE_DIR}/cosine/sender.cpp
-    ${PROJECT_SOURCE_DIR}/cosine/utils.cpp
-    ${PROJECT_SOURCE_DIR}/cosine/test.cpp
-)
-target_include_directories(DFPSICOS PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(DFPSICOS PUBLIC DFPSICORE)
-
-
-# Main executables
-add_executable(main_ham
-    ${PROJECT_SOURCE_DIR}/src/main_ham.cpp
+    cosine/receiver.cpp
+    cosine/sender.cpp
+    cosine/utils.cpp
+    cosine/test.cpp
 )
 
-target_include_directories(main_ham PUBLIC 
-    ${PROJECT_SOURCE_DIR}/core
-    ${PROJECT_SOURCE_DIR}/hamming
+target_include_directories(
+    DFPSICOS
+    PUBLIC ${PROJECT_SOURCE_DIR}
 )
+
+target_link_libraries(
+    DFPSICOS
+    PUBLIC DFPSICORE
+)
+
+add_executable(main_ham src/main_ham.cpp)
 target_link_libraries(main_ham PRIVATE DFPSIHAM)
 
-add_executable(main_cos
-    ${PROJECT_SOURCE_DIR}/src/main_cos.cpp
-)
-
-target_include_directories(main_cos PUBLIC 
-    ${PROJECT_SOURCE_DIR}/core
-    ${PROJECT_SOURCE_DIR}/cosine
-)
+add_executable(main_cos src/main_cos.cpp)
 target_link_libraries(main_cos PRIVATE DFPSICOS)
