@@ -53,8 +53,9 @@ std::vector<std::vector<int64_t>> makeLkupCompTable(
         std::vector<int64_t> _tmp(thres);
         for (uint32_t j = 0; j < thres; j++) {
             _tmp[j] = (d - tau - downToSint((int32_t)(i), p)  - 2 * (int32_t)(j)) % p;
+            _tmp[j] = liftToUint(_tmp[j], ctx.prime);
         }
-        ret[i] = constructZeroPoly(ctx, _tmp);
+        ret[i] = constructZeroPolySmall(ctx, _tmp);
     }
     return ret;
 }

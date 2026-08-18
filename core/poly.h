@@ -29,6 +29,25 @@ static inline uint64_t modAdd(uint64_t a, uint64_t b, uint64_t prime) {
     return ret >= p ? ret - p : ret;
 }
 
+// modSub in a lifted form
+static inline uint64_t modSub(uint64_t a, uint64_t b, uint64_t prime) {
+    return a >= b ? a - b : prime - b + a;
+}
+
+// modNeg in a lifted form
+static inline uint64_t modNeg(uint64_t a, uint64_t prime) {
+    return prime - a;
+}
+
+// modMul in a lifted form
+// assume p^2 < 2^64; which is reasonable in our case 
+static inline uint64_t modMul(uint64_t a, uint64_t b, uint64_t prime) {
+    return (a * b) % prime;
+}
+
+
+
+
 // it returns x^e
 std::vector<int64_t> modExpVec(
     const std::vector<int64_t> &base,
@@ -103,6 +122,11 @@ std::vector<int64_t> lagrangeInterp(
 
 // high-level API for (x-a1)(x-a2)...(x-an)
 std::vector<int64_t> constructZeroPoly(
+    NTTCTX &ctx, 
+    const std::vector<int64_t> &xs
+);
+
+std::vector<int64_t> constructZeroPolySmall(
     NTTCTX &ctx, 
     const std::vector<int64_t> &xs
 );

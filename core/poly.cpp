@@ -253,8 +253,37 @@ std::vector<int64_t> constructZeroPoly(
     return ret;
 }
 
-
 // Fast path for small degree
+// Assume that xs's are already lifted to [0, prime)
+std::vector<int64_t> constructZeroPolySmall(
+    NTTCTX &ctx, 
+    const std::vector<int64_t> &xs
+) {
+    uint64_t prime = ctx.prime;
+    uint32_t n = xs.size();
+    std::vector<int64_t> ret(n+1, 0);
+    ret[0] = 1;
+
+    // Multiply (x-xs[i]) on ret
+    // f(x)(x-a) = xf(x) - af(x)
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t a = modNeg(xs[i], prime);
+
+        for (uint32_t j = i; j > 0; j--) {
+            ret[j] = (ret[j-1] + a * ret[j]) % prime;
+        }
+        ret[0] = (a * ret[0]) % prime;
+    }
+
+    // Finalize
+    for (uint32_t i = 0; i < n+1; i++) {
+        ret[i] = downToSint(ret[i], prime);
+    }
+    return ret;
+}
+
+
+
 LagBasis makeLagBasis (
     NTTCTX &ctx,
     const std::vector<int64_t> &xs
