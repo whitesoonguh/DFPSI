@@ -162,10 +162,6 @@ cosine/     Cosine-similarity FPMT/FPSI implementation
 src/        Command-line entry points
 ```
 
-## Notes on the Previous Artifact README
-
-Some commands and components described by older versions of the README are not present in the current repository snapshot. In particular, the current tree does **not** contain separate `main`, `main_cosine`, or `main_psi` executables, modes `4`--`6`, a `scripts/` reproduction directory, or a `RealQuant/` directory. The commands in this README describe the source tree that is actually included in this repository.
-
 ## Real-World Datasets Used in the Paper
 
 The paper evaluates data from several application domains. The datasets/libraries referenced by the experimental study include:
