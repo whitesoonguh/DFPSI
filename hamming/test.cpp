@@ -335,7 +335,7 @@ void testFPSIHammingNaive(
     std::cout << "<<< Context Generation >>>" << std::endl;
     t0 = clk::now();
     // Required Depth:  \log (thres) + 1
-    uint32_t reqDepth = 11;
+    uint32_t reqDepth = 1u + (thres <= 1 ? 0u : 64u - (uint32_t)__builtin_clzll((uint64_t)thres - 1));
     FHECTX ctx = initParams(65537, reqDepth, dim, true);
     t1 = clk::now(); tCtx = ms(t0, t1);
 
