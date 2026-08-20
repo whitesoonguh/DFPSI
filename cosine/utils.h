@@ -27,11 +27,11 @@ std::vector<std::vector<double>> genRandomUnitVectorData(
     uint32_t dim
 );
 
-// (q+1)-bit quantization
-// output values lie btw -2^q, 2^q
+// q-bit quantization
+// output values lie btw -2^q-1, 2^q-1
 static inline int64_t quant(double x, uint32_t qbit) {
-    uint32_t twoOfQ =  1<<qbit;
-    int64_t bit = x >= 0 ? 1 : 0;
+    uint32_t twoOfQ =  1<<(qbit-1);
+    int64_t bit = x >= 0 ? 1 : -1;
     return (int64_t)( (double)bit * x * (double)twoOfQ ) * bit;
 }
 

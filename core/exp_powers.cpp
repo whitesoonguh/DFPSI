@@ -59,15 +59,15 @@ std::vector<Ciphertext<DCRTPoly>> extPowers(
 
 uint32_t lkupBabyDegree(uint32_t totalDegree) {
     uint32_t babyDegree;
-    if (totalDegree <= 62) {
+    if (totalDegree <= 80) {
         babyDegree = 8;   
     }
     // babyDegree = 12
-    else if (totalDegree <= 116) {
+    else if (totalDegree <= 168) {
         babyDegree = 12;
     }
     // babyDegree = 16
-    else if (totalDegree <= 168) {
+    else if (totalDegree <= 288) {
         babyDegree = 16;
     }
     // babyDegree = 26
@@ -82,20 +82,20 @@ uint32_t lkupReqDepth(uint32_t totalDegree) {
     if (totalDegree <= OPE_BSGS_CUTOFF) {
         reqDepth = 0;
     }
-    else if (totalDegree <= 62) {
-        reqDepth = 1;
+    else if (totalDegree <= 80) {
+        reqDepth = 2;
     }
     // babyDegree = 12
-    else if (totalDegree <= 116) {
-        reqDepth = 1;
+    else if (totalDegree <= 168) {
+        reqDepth = 2;
     }
     // babyDegree = 16
-    else if (totalDegree <= 168) {
-        reqDepth = 1;
+    else if (totalDegree <= 288) {
+        reqDepth = 2;
     }
     // babyDegree = 26
     else {
-        reqDepth = 2;
+        reqDepth = 3;
     }
     return reqDepth;
 }
@@ -127,7 +127,6 @@ OPESeed buildSeed (
     // For small degrees, let's do linear power generation
     if (totalDegree <= OPE_BSGS_CUTOFF) {
         std::vector<std::vector<int64_t>> expons = modSeqExpVec(payload, totalDegree, ctx.modulus);
-        std::vector<Ciphertext<DCRTPoly>> babyPowers(totalDegree);
         babyPowers.resize(totalDegree);
         // Make powers
         for (uint32_t i = 0; i < totalDegree; i++) {
@@ -137,7 +136,7 @@ OPESeed buildSeed (
         babyDegree = totalDegree;
         giantDegree = 0;
         type = 1;
-        reqDepth = 0;
+        reqDepth = 0;     
         return OPESeed { 
             babyPowers, giantPowers,
             babyDegree, giantDegree, totalDegree, type, reqDepth
@@ -194,7 +193,7 @@ OPEPowers buildPowersfromSeed(
     // Linear -> Seed itself the OPEPowers
     if (seed.type == 1) {
         return OPEPowers {
-            std::move(seed.babySeedCts), std::move(seed.giantSeedCts),
+            seed.babySeedCts, seed.giantSeedCts,
             babyDegree, giantDegree, totalDegree, type, reqDepth
         };
     }

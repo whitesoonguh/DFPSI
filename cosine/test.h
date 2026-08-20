@@ -3,6 +3,7 @@
 
 #include "cosine/fpsi.h"
 #include "cosine/utils.h"
+#include "core/comm.h"
 
 using namespace cosine;
 

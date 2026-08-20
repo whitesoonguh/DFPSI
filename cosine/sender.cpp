@@ -100,8 +100,42 @@ std::vector<Ciphertext<DCRTPoly>> sendOPEComp(
         OPEPowers powers = buildPowersfromSeed(tcctx, seeds[i]);
         ret[i] = PolyEvalOPE(tcctx, powers, coeffs[i]);
     }
+
     return ret;
 }
 
-    
+
+// Sender Privacy Variant 
+// Ciphertext<DCRTPoly> sendOPECompSPFPMT(
+//     DFPSICTX &ctx,
+//     std::vector<OPESeed> &seeds,
+//     std::vector<std::vector<Plaintext>> &coeffs    
+// ) {
+//     FHECTX &tcCtx = ctx.tcCtx;
+//     std::vector<Ciphertext<DCRTPoly>> thress = sendOPEComp(ctx, seeds, coeffs);
+
+//     // It depends on how we manage the ciphertexts
+//     Ciphertext<DCRTPoly> ret = thress[0];
+//     for (uint32_t i = 1; i < thress.size(); i++) {
+//         tcCtx.cc->EvalAddInPlace(ret, thress[i]);
+//     }
+
+//     // Rotation and Add Technique 
+//     Ciphertext<DCRTPoly> _tmp;
+//     for (uint32_t i = 1; i < tcCtx.ringDim; i<<=1) {
+//         _tmp = tcCtx.cc->EvalRotate(ret, i);
+//         tcCtx.cc->EvalAddInPlace(ret, _tmp);
+//     }
+
+//     // Random masking
+//     uint32_t prime = tcCtx.modulus;
+//     std::uniform_int_distribution<int64_t> dist(
+//         -(int64_t)(prime/2), (int64_t)(prime/2)
+//     );            
+//     int64_t r = dist(PseudoRandomNumberGenerator::GetPRNG());
+//     Plaintext _ptxt = tcCtx.cc->MakePackedPlaintext(std::vector<int64_t>(tcCtx.ringDim, r));
+//     ret = tcCtx.cc->EvalMult(ret, _ptxt);
+//     return ret;
+// }
+
 } // namespace cosine 

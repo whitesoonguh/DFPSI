@@ -25,7 +25,7 @@ inline DFPSICTX makeContext(
     double thres
 ) {
     uint64_t modulus = pickModulus(q1);
-    uint32_t totalDegree = (1 << (q2 + 1)) + 1;
+    uint32_t totalDegree = (1<<q2) + 1;
     uint32_t reqDepth = lkupReqDepth(totalDegree);
     
     FHECTX dcCtx = initParams(modulus, 0, dim, true);

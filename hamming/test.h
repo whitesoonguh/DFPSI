@@ -3,6 +3,7 @@
 
 #include "hamming/fpsi.h"
 #include "hamming/utils.h"
+#include "core/comm.h"
 
 using namespace hamming;
 

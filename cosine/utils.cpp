@@ -2,15 +2,15 @@
 
 namespace cosine {
 
-// (q+1)-bit quantization
-// output values lie btw -2^q, 2^q
+// q-bit quantization
+// output values lie btw -2^q-1, 2^q-1
 std::vector<int64_t> quantVec(
     const std::vector<double> &data,
     uint32_t qbit
 ) {
     uint32_t n = data.size();
     std::vector<int64_t> ret(n, 0);
-    uint32_t twoOfQ = 1 << qbit;
+    uint32_t twoOfQ = 1 << (qbit-1);
 
     for (uint32_t i = 0; i < n; i++) {
         // sgn(x_i)*floor(2*n * |x_i|)
@@ -62,15 +62,15 @@ std::vector<std::vector<double>> genRandomUnitVectorData(
 
 // Preprocessing 
 
-// Table Range: [-2^q2, 2^q2] (we will use the "centered" representation)
+// Table Range: [-2^q2-1, 2^q2-1] (we will use the "centered" representation)
 std::vector<std::vector<int64_t>> makeLkupCompTable(
     NTTCTX &ctx,
     uint32_t dim,
     uint32_t q2,
     double thres
 ) {
-    uint32_t powQ2 = (1<<q2); // for centering
-    uint32_t twoPowQ2 = (1<<(q2 + 1)) + 1; // for lifting
+    uint32_t powQ2 = (1<<(q2-1)); // for centering
+    uint32_t twoPowQ2 = (1<<q2) + 1; // for lifting
 
     std::vector<std::vector<int64_t>> ret(twoPowQ2);
     uint32_t quantThres = liftToUint(quant(thres, q2), twoPowQ2);
@@ -108,7 +108,7 @@ PreComputed fetchCompCircuits(
 ) {
     uint32_t prime = dcCtx.modulus;  
     uint32_t numCoeffs = lkupTable[0].size();
-    uint32_t twoPowQ2 = (1<<(q2+1)) + 1;
+    uint32_t twoPowQ2 = (1<<q2) + 1;
 
     // Sample them first
     std::vector<int64_t> rAll(numItems);
@@ -194,7 +194,7 @@ uint64_t pickModulus(uint32_t q1) {
         case 13:  return 33710081;  // 4115 * 8192 + 1
         case 14:  return 134250497; // 16388 * 8192 + 1
         case 15:  return 536903681; // 65540 * 8192 + 1
-        default:  throw std::runtime_error("Unsupported Q1 Value");
+        default:  throw std::runtime_error("Unsupported q1 Value");
     }
 }
 

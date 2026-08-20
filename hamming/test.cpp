@@ -1,17 +1,11 @@
 #include "hamming/test.h"
 
-
 // It may be moved to test code in the future.
-
 void testFPMTHamming(
     uint32_t numItem,
     uint32_t dim,
     uint32_t thres
 ) {
-    using clk = std::chrono::steady_clock;
-    auto ms = [](clk::time_point a, clk::time_point b) {
-        return std::chrono::duration<double, std::milli>(b - a).count();
-    };
     clk::time_point t0, t1;
     double tData, tCtx, tPrecomp, tDB, tQuery, tDist, tOPEPrep, tOPEComp, tFinal;
 
@@ -78,6 +72,39 @@ void testFPMTHamming(
     printf("  %-28s %10.2f\n", "Receiver finalize",      tFinal);
     printf("  %-28s %10.2f\n", "online total",           online);
     printf("  %-28s %10.2f\n", "offline total",          tPrecomp + tDB);
+
+    // ===================== Communication =====================
+    CryptoContext<DCRTPoly> ccDC = ctQuery->GetCryptoContext();
+    CryptoContext<DCRTPoly> ccTC = thress[0]->GetCryptoContext();
+
+    size_t ctxDC = serBytes(ccDC);
+    size_t ctxTC = serBytes(ccTC);
+
+    size_t nSeedCt = 0;
+    size_t cQuery  = serBytes(ctQuery);
+    size_t cDists  = serBytes(dists);
+    size_t cSeeds  = serBytesSeeds(seeds, nSeedCt);
+    size_t cThress = serBytes(thress);
+
+    size_t cSetup  = keyBytes(ccDC) + keyBytes(ccTC) + ctxDC + ctxTC;
+    size_t payload = sub(cQuery, ctxDC) + sub(cDists, ctxDC)
+                   + sub(cSeeds, ctxTC) + sub(cThress, ctxTC);
+
+    printf("\n=== Communication  numItem=%u dim=%u thres=%u ===\n", numItem, dim, thres);
+    printf("  ct counts: query=%d dists=%zu seeds=%zu thress=%zu\n",
+           1, dists.size(), nSeedCt, thress.size());
+    printf("  per ct:   dcCtx %.3f kB / tcCtx %.3f kB\n",
+           kB(cDists / (dists.size() ? dists.size() : 1)),
+           kB(cThress / (thress.size() ? thress.size() : 1)));           
+    printf("  ctx copy: dcCtx %.3f kB / tcCtx %.3f kB\n", kB(ctxDC), kB(ctxTC));
+    printf("  --- offline (one-time) ---\n");
+    printf("  %-28s %10.3f MB\n", "context + eval keys", MB(cSetup));
+    printf("  --- online ---            %10s %10s\n", "raw", "payload");
+    printf("  %-28s %10.3f %10.3f MB\n", "1 R->S query",  MB(cQuery),  MB(sub(cQuery, ctxDC)));
+    printf("  %-28s %10.3f %10.3f MB\n", "2 S->R dists",  MB(cDists),  MB(sub(cDists, ctxDC)));
+    printf("  %-28s %10.3f %10.3f MB\n", "3 R->S seeds",  MB(cSeeds),  MB(sub(cSeeds, ctxTC)));
+    printf("  %-28s %10.3f %10.3f MB\n", "4 S->R thress", MB(cThress), MB(sub(cThress, ctxTC)));
+    printf("  %-28s %21.3f MB\n", "online payload total", MB(payload));
 }
 
 
@@ -87,10 +114,6 @@ void testFPSIHamming(
     uint32_t dim,
     uint32_t thres
 ) {
-    using clk = std::chrono::steady_clock;
-    auto ms = [](clk::time_point a, clk::time_point b) {
-        return std::chrono::duration<double, std::milli>(b - a).count();
-    };
     clk::time_point t0, t1;
     double tData, tCtx, tPrecomp, tDB, tQuery, tDist, tOPEPrep, tOPEComp, tFinal;
 
@@ -101,7 +124,7 @@ void testFPSIHamming(
     std::vector<std::vector<int64_t>> data = genRandomBinaryData(numItem, dim);
     t1 = clk::now(); tData = ms(t0, t1);
 
-    // CTX Setup; bogus values now
+    // CTX Setup
     std::cout << "<<< Context Generation >>>" << std::endl;
     t0 = clk::now();
     DFPSICTX psictx = makeContext(65537, dim, thres);
@@ -110,7 +133,7 @@ void testFPSIHamming(
     // Sender's Preprocessing
     std::cout << "<<< Sender's PreComputation >>>" << std::endl;
     t0 = clk::now();
-    PreComputed preComp = sendPrecompCircuit(psictx, numItem);
+    PreComputed preComp = sendPrecompCircuit(psictx, numItem * numQuery);
     t1 = clk::now(); tPrecomp = ms(t0, t1);
 
     t0 = clk::now();
@@ -137,11 +160,13 @@ void testFPSIHamming(
     std::vector<OPESeed> seeds = recvOPEPrepare(psictx, dists);
     t1 = clk::now(); tOPEPrep = ms(t0, t1);
 
+
     // Sender OPE Computation ( Sender ---------> Receiver )
     std::cout << "<<< Sender's OPE Computation >>>" << std::endl;
     t0 = clk::now();
     std::vector<Ciphertext<DCRTPoly>> thress = sendOPEComp(psictx, seeds, preComp.compPolys);
     t1 = clk::now(); tOPEComp = ms(t0, t1);
+
 
     // Receiver Finalization
     std::cout << "<<< Receiver's Finalization >>>" << std::endl;
@@ -166,6 +191,41 @@ void testFPSIHamming(
     printf("  %-28s %10.2f\n", "Receiver finalize",      tFinal);
     printf("  %-28s %10.2f\n", "online total",           online);
     printf("  %-28s %10.2f\n", "offline total",          tPrecomp + tDB);
+
+    // ===================== Communication =====================
+    CryptoContext<DCRTPoly> ccDC = ctQuery[0]->GetCryptoContext();
+    CryptoContext<DCRTPoly> ccTC = thress[0]->GetCryptoContext();
+
+    size_t ctxDC = serBytes(ccDC);
+    size_t ctxTC = serBytes(ccTC);
+
+    size_t nSeedCt = 0;
+    size_t cQuery  = serBytes(ctQuery);
+    size_t cDists  = serBytes(dists);
+    size_t cSeeds  = serBytesSeeds(seeds, nSeedCt);
+    size_t cThress = serBytes(thress);
+
+    size_t cSetup  = keyBytes(ccDC) + keyBytes(ccTC) + ctxDC + ctxTC;
+    size_t payload = sub(cQuery, ctxDC) + sub(cDists, ctxDC)
+                   + sub(cSeeds, ctxTC) + sub(cThress, ctxTC);
+
+
+    printf("\n=== Communication  numItem=%u numQuery=%u dim=%u thres=%u ===\n",
+           numItem, numQuery, dim, thres);
+    printf("  ct counts: query=%zu dists=%zu seeds=%zu thress=%zu\n",
+           ctQuery.size(), dists.size(), nSeedCt, thress.size());
+    printf("  per ct:   dcCtx %.3f kB / tcCtx %.3f kB\n",
+           kB(cDists / (dists.size() ? dists.size() : 1)),
+           kB(cThress / (thress.size() ? thress.size() : 1)));           
+    printf("  ctx copy: dcCtx %.3f kB / tcCtx %.3f kB\n", kB(ctxDC), kB(ctxTC));
+    printf("  --- offline (one-time) ---\n");
+    printf("  %-28s %10.3f MB\n", "context + eval keys", MB(cSetup));
+    printf("  --- online ---            %10s %10s\n", "raw", "payload");
+    printf("  %-28s %10.3f %10.3f MB\n", "1 R->S query",  MB(cQuery),  MB(sub(cQuery, ctxDC)));
+    printf("  %-28s %10.3f %10.3f MB\n", "2 S->R dists",  MB(cDists),  MB(sub(cDists, ctxDC)));
+    printf("  %-28s %10.3f %10.3f MB\n", "3 R->S seeds",  MB(cSeeds),  MB(sub(cSeeds, ctxTC)));
+    printf("  %-28s %10.3f %10.3f MB\n", "4 S->R thress", MB(cThress), MB(sub(cThress, ctxTC)));
+    printf("  %-28s %21.3f MB\n", "online payload total", MB(payload));
 }
 
 
@@ -176,10 +236,6 @@ void testFPMTHammingNaive(
     uint32_t dim,
     uint32_t thres
 ) {
-    using clk = std::chrono::steady_clock;
-    auto ms = [](clk::time_point a, clk::time_point b) {
-        return std::chrono::duration<double, std::milli>(b - a).count();
-    };
     clk::time_point t0, t1;
     double tData, tCtx, tDB, tQuery, tDist, tThresComp, tFinal;
 
@@ -235,6 +291,29 @@ void testFPMTHammingNaive(
     printf("  %-28s %10.2f\n", "Receiver finalize",      tFinal);
     printf("  %-28s %10.2f\n", "online total",           online);
     printf("  %-28s %10.2f\n", "offline total",          tDB);
+
+    // ===================== Communication =====================
+    // dists stays local to the sender.
+    CryptoContext<DCRTPoly> cc = ctQuery->GetCryptoContext();
+    size_t ctxB = serBytes(cc);
+
+    size_t cQuery  = serBytes(ctQuery);
+    size_t cThress = serBytes(thress);
+    size_t cSetup  = keyBytes(cc) + ctxB;
+    size_t payload = sub(cQuery, ctxB) + sub(cThress, ctxB);
+
+    printf("\n=== Communication  numItem=%u dim=%u thres=%u ===\n", numItem, dim, thres);
+    printf("  ct counts: query=%d thress=%zu  dists_local=%zu\n",
+           1, thress.size(), dists.size());
+    printf("  per ct:   %.3f kB\n",
+           kB(cThress / (thress.size() ? thress.size() : 1)));           
+    printf("  ctx copy: %.3f kB\n", kB(ctxB));
+    printf("  --- offline (one-time) ---\n");
+    printf("  %-28s %10.3f MB\n", "context + eval keys", MB(cSetup));
+    printf("  --- online ---            %10s %10s\n", "raw", "payload");
+    printf("  %-28s %10.3f %10.3f MB\n", "1 R->S query",  MB(cQuery),  MB(sub(cQuery, ctxB)));
+    printf("  %-28s %10.3f %10.3f MB\n", "2 S->R thress", MB(cThress), MB(sub(cThress, ctxB)));
+    printf("  %-28s %21.3f MB\n", "online payload total", MB(payload));
 }
 
 
@@ -244,10 +323,6 @@ void testFPSIHammingNaive(
     uint32_t dim,
     uint32_t thres    
 ) {
-    using clk = std::chrono::steady_clock;
-    auto ms = [](clk::time_point a, clk::time_point b) {
-        return std::chrono::duration<double, std::milli>(b - a).count();
-    };
     clk::time_point t0, t1;
     double tData, tCtx, tDB, tQuery, tDist, tThresComp, tFinal;
 
@@ -303,4 +378,28 @@ void testFPSIHammingNaive(
     printf("  %-28s %10.2f\n", "Receiver finalize",      tFinal);
     printf("  %-28s %10.2f\n", "online total",           online);
     printf("  %-28s %10.2f\n", "offline total",          tDB);
+
+    // ===================== Communication =====================
+    // dists stays local to the sender.
+    CryptoContext<DCRTPoly> cc = ctQuery[0]->GetCryptoContext();
+    size_t ctxB = serBytes(cc);
+
+    size_t cQuery  = serBytes(ctQuery);
+    size_t cThress = serBytes(thress);
+    size_t cSetup  = keyBytes(cc) + ctxB;
+    size_t payload = sub(cQuery, ctxB) + sub(cThress, ctxB);
+
+    printf("\n=== Communication  numItem=%u numQuery=%u dim=%u thres=%u ===\n",
+           numItem, numQuery, dim, thres);
+    printf("  ct counts: query=%zu thress=%zu  dists_local=%zu\n",
+           ctQuery.size(), thress.size(), dists.size());
+    printf("  per ct:   %.3f kB\n",
+           kB(cThress / (thress.size() ? thress.size() : 1)));           
+    printf("  ctx copy: %.3f kB\n", kB(ctxB));
+    printf("  --- offline (one-time) ---\n");
+    printf("  %-28s %10.3f MB\n", "context + eval keys", MB(cSetup));
+    printf("  --- online ---            %10s %10s\n", "raw", "payload");
+    printf("  %-28s %10.3f %10.3f MB\n", "1 R->S query",  MB(cQuery),  MB(sub(cQuery, ctxB)));
+    printf("  %-28s %10.3f %10.3f MB\n", "2 S->R thress", MB(cThress), MB(sub(cThress, ctxB)));
+    printf("  %-28s %21.3f MB\n", "online payload total", MB(payload));
 }

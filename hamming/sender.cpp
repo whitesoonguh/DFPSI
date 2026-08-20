@@ -61,11 +61,15 @@ std::vector<Ciphertext<DCRTPoly>> sendPSIDistComp(
     std::vector<Ciphertext<DCRTPoly>> dists = matMatMult(
         psictx.dcCtx, chunks, query
     );
+    
     uint32_t numDists = dists.size();
+
     #pragma omp parallel for
     for (uint32_t i = 0; i < numDists; i++) {
         psictx.dcCtx.cc->EvalSubInPlace(dists[i], shares[i]);
     }
+    
+    
     return dists;    
 }
 
