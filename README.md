@@ -6,8 +6,8 @@ This repository implements **Concretely Efficient High-Dimensional Fuzzy PSI for
 
 The current codebase supports:
 
-- Hamming-distance fuzzy private membership test (FPMT) and fuzzy PSI;
-- cosine-similarity FPMT and fuzzy PSI;
+- Hamming-distance fuzzy private membership test (FPMT) and FPSI;
+- cosine-similarity FPMT and FPSI;
 - OpenFHE with the Intel HEXL backend;
 - native finite-field polynomial utilities used by the protocol implementation.
 
@@ -79,6 +79,12 @@ build/main_cos
 
 ## Usage
 
+### Scripts for Reproduction
+
+We provide useful scripts at `scripts/`
+
+The results are saved at `results`; you can find the summarized `.csv` file for online computation/communication, as well as the whole raw logs.
+
 ### Hamming Distance
 
 ```text
@@ -119,8 +125,8 @@ Modes:
 Example invocations:
 
 ```bash
-./build/main_cos 16 512 11 5 0.80 0
-./build/main_cos 16 512 11 5 0.80 1 4
+./build/main_cos 65536 512 11 5 0.30 0
+./build/main_cos 256 512 11 5 0.30 1 256
 ```
 
 The current cosine implementation provides plaintext-modulus presets for `q1` values from `8` through `15`.
@@ -139,10 +145,10 @@ For the BSGS path, the code uses precomputed power-basis presets in `core/exp_po
 For Hamming distance, the polynomial degree is the Hamming threshold supplied to the executable. For cosine similarity, the implementation sets the degree to
 
 ```text
-2^(q2 + 1) + 1
+2^q2 + 1
 ```
 
-so the current preset table supports `q2 <= 8`.
+so the current preset table supports `q2 <= 9`.
 
 ### Fast Inner Products
 
@@ -198,3 +204,7 @@ The comparison implementations referenced by the paper are maintained separately
 - **[SPK+26]** H. Son, S. Paik, Y. Kim, S. Kim, H. Chung, and J. H. Seo. *Doubly efficient fuzzy private set intersection for high-dimensional data with cosine similarity*. IEEE Access, 2026.
 - **[GQL+24]** Y. Gao, L. Qi, X. Liu, Y. Luo, and L. Wang. *Efficient fuzzy private set intersection from fuzzy mapping*. ASIACRYPT 2024.
 - **[BC25]** D. Bui and K. Cong. *Efficient fuzzy labeled PSI from vector ring-OLE*. CANS 2025.
+
+## AI Use Disclosure
+
+The authors used Anthrophic Opus 5 and ChatGPT 5.6 Sol to clean up the README file and write benchmark codes. All the core building blocks are written by the authors, and we audited and confirmed all the AI-generated contents in the codebase.
