@@ -98,6 +98,12 @@ std::vector<Ciphertext<DCRTPoly>> sendOPEComp(
     std::vector<std::vector<Plaintext>> &coeffs
 );
 
+Ciphertext<DCRTPoly> sendOPECompSPFPMT(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    std::vector<std::vector<Plaintext>> &coeffs    
+);
+
 } // namespace cosine
 
 

@@ -24,5 +24,14 @@ void testFPSICosine(
     double thres
 );
 
+// Sender Privacy
+void testFPMTCosineSP(
+    uint32_t numItem,
+    uint32_t dim,
+    uint32_t q1,
+    uint32_t q2,
+    double thres
+);
+
 
 #endif 
