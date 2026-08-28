@@ -50,10 +50,9 @@ int main() {
         }
     }
 
-    // Benchmark #3
+    // Benchmark #3 (Single Threaded)
     {
         std::cout << "[Bench #3] FHE Setup Time Measurement" << std::endl;
-
         clk::time_point t0, t1;
         double elapsed;
 

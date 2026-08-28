@@ -136,3 +136,6 @@ target_link_libraries(main_ham PRIVATE DFPSIHAM)
 
 add_executable(main_cos src/main_cos.cpp)
 target_link_libraries(main_cos PRIVATE DFPSICOS)
+
+add_executable(main_misc src/main_misc.cpp)
+target_link_libraries(main_misc PRIVATE DFPSICORE DFPSIHAM DFPSICOS)
