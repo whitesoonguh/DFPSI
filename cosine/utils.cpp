@@ -191,9 +191,9 @@ uint64_t pickModulus(uint32_t q1) {
         case 10:  return 557057;    // 68 * 8192 + 1
         case 11:  return 2236417;   // 273 * 8192 + 1
         case 12:  return 8404993;   // 1026 * 8192 + 1
-        case 13:  return 33710081;  // 4115 * 8192 + 1
-        case 14:  return 134250497; // 16388 * 8192 + 1
-        case 15:  return 536903681; // 65540 * 8192 + 1
+        case 13:  return 33832961;  // 2065 * 16384 + 1
+        case 14:  return 134250497; // 8194 * 16384 + 1
+        case 15:  return 536903681; // 32770 * 8192 + 1
         default:  throw std::runtime_error("Unsupported q1 Value");
     }
 }

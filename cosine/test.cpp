@@ -11,10 +11,6 @@ void testFPMTCosine(
     uint32_t q2,
     double thres
 ) {
-    using clk = std::chrono::steady_clock;
-    auto ms = [](clk::time_point a, clk::time_point b) {
-        return std::chrono::duration<double, std::milli>(b - a).count();
-    };
     clk::time_point t0, t1;
     double tData, tCtx, tPrecomp, tDB, tQuery, tDist, tOPEPrep, tOPEComp, tFinal;
 
