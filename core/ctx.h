@@ -21,5 +21,12 @@ FHECTX initParams (
     bool rotKey         // do we need rotation keys?
 );
 
+// Setup Power Rotation Keys, e.g., 1, 2, 2^2, 2^3, ...
+void setupLogRotkeys(
+    CryptoContext<DCRTPoly> &cc,
+    PrivateKey<DCRTPoly> &sk,
+    uint32_t dim
+);
+
 
 #endif 

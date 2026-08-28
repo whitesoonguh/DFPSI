@@ -44,3 +44,17 @@ FHECTX initParams (
     };
     // Done!
 }
+
+// Setup Power Rotation Keys, e.g., 1, 2, 2^2, 2^3, ...
+void setupLogRotkeys(
+    CryptoContext<DCRTPoly> &cc,
+    PrivateKey<DCRTPoly> &sk,
+    uint32_t dim
+) {
+    std::vector<int> rotIndices;
+    for (uint32_t i = 1; i < dim; i *=2 ) {
+        rotIndices.push_back(i);
+    }
+
+    cc->EvalRotateKeyGen(sk, rotIndices);
+}
