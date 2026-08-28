@@ -103,10 +103,10 @@ Modes:
 Example invocations:
 
 ```bash
-./build/main_ham 20 512 128 0
-./build/main_ham 20 512 128 1
-./build/main_ham 20 512 128 2 4
-./build/main_ham 20 512 128 3 4
+./build/main_ham 1048576 512 128 0
+./build/main_ham 65536 512 128 1
+./build/main_ham 1024 128 4 2 1024
+./build/main_ham 1024 512 128 4 3 1024
 ```
 
 ### Cosine Similarity
@@ -129,7 +129,7 @@ Example invocations:
 ./build/main_cos 256 512 11 5 0.30 1 256
 ```
 
-The current cosine implementation provides plaintext-modulus presets for `q1` values from `8` through `15`.
+The current cosine implementation provides plaintext-modulus presets for `q1` values from `9` through `15`.
 
 ## Core Building Blocks
 
