@@ -120,6 +120,7 @@ Modes:
 
 - `0`: cosine-similarity FPMT
 - `1`: cosine-similarity FPSI
+- `2`: cosine-similarity FPMT with sender privacy
 
 `numQuery` is used by FPSI mode and defaults to `1` if omitted.
 
@@ -128,6 +129,7 @@ Example invocations:
 ```bash
 ./build/main_cos 65536 512 11 5 0.30 0
 ./build/main_cos 256 512 11 5 0.30 1 256
+./build/main_cos 65536 512 11 5 0.30 2
 ```
 
 The current cosine implementation provides plaintext-modulus presets for `q1` values from `9` through `15`.
