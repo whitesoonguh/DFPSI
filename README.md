@@ -78,6 +78,20 @@ build/main_cos
 build/main_misc
 ```
 
+### Build the Docker Image
+
+For convenience, we also provide the docker images that contain DFPSI with OpenFHE backends. From the repository root, run:
+
+```bash
+docker build -t dfpsi .
+```
+
+Now you can start an interactive shell with:
+
+```bash
+docker run --rm -it dfpsi
+```
+
 ## Usage
 
 ### Scripts for Reproduction

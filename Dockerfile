@@ -53,12 +53,21 @@ COPY core/    ./core/
 COPY cosine/  ./cosine/
 COPY hamming/ ./hamming/
 COPY src/     ./src/
+COPY scripts/ ./scripts/
 
+RUN chmod +x scripts/*.sh
+
+# Match the native build instructions and benchmark configuration:
+# always build the DFPSI executables in Release mode.
 RUN cmake -S . -B build \
+        -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build -j"${JOBS}"
 
 # OpenFHE and HEXL are shared libraries living in the staging tree.
 ENV LD_LIBRARY_PATH=/dfpsi/openfhe-configurator/openfhe-staging/install/lib:/dfpsi/openfhe-configurator/openfhe-staging/openfhe-development/build/lib
 
-WORKDIR /dfpsi/build
+# Start at the repository root so that the commands documented in README
+# (./build/main_*, ./scripts/*) work unchanged inside the container.
+WORKDIR /dfpsi
+
 CMD ["/bin/bash"]
