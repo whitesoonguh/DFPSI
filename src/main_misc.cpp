@@ -81,14 +81,14 @@ int main() {
         double tSetup, tFetch;
         uint32_t numItems = 1<<24;
 
-        // tau = 78
+        // tau = 79
         {
             using namespace hamming;
-            DFPSICTX psictx = makeContext(65537, 256, 78);
+            DFPSICTX psictx = makeContext(65537, 256, 79);
             // Setup
             t0 = clk::now();
             auto table = makeLkupCompTable(
-                psictx.nttCtx, 256, 78
+                psictx.nttCtx, 256, 79
             );
             t1 = clk::now(); tSetup = ms(t0, t1);
 
@@ -98,7 +98,7 @@ int main() {
                 psictx.dcCtx, psictx.tcCtx, table, numItems
             );
             t1 = clk::now(); tFetch = ms(t0, t1);            
-            std::cout << "[Hamming; tau=78] " 
+            std::cout << "[Hamming; tau=79] " 
                       << tSetup << "ms / "   
                       << tFetch << "ms"
                       << std::endl;
@@ -107,7 +107,7 @@ int main() {
         // tau = 86
         {
             using namespace hamming;
-            DFPSICTX psictx = makeContext(65537, 256, 78);
+            DFPSICTX psictx = makeContext(65537, 256, 86);
             // Setup
             t0 = clk::now();
             auto table = makeLkupCompTable(
