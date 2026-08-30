@@ -7,11 +7,11 @@ This repository implements **Concretely Efficient High-Dimensional Fuzzy PSI for
 The current codebase supports:
 
 - Hamming-distance fuzzy private membership test (FPMT) and FPSI;
-- cosine-similarity FPMT and FPSI;
+- Cosine-similarity FPMT and FPSI;
 - OpenFHE with the Intel HEXL backend;
-- native finite-field polynomial utilities used by the protocol implementation.
+- Native finite-field polynomial utilities used by the protocol implementation.
 
-The implementation is written in C++17 and uses OpenMP for parallel loops.
+The codebase is written in C++17 and uses OpenMP for multi-threading.
 
 ## OpenFHE and Noise Flooding
 
@@ -70,11 +70,12 @@ cmake -S . -B build \
   -DDFPSI_OPENFHE_ROOT=/path/to/install-prefix
 ```
 
-The build produces two executables:
+The build produces three executables:
 
 ```text
 build/main_ham
 build/main_cos
+build/main_misc
 ```
 
 ## Usage
@@ -131,6 +132,14 @@ Example invocations:
 
 The current cosine implementation provides plaintext-modulus presets for `q1` values from `9` through `15`.
 
+### Miscellaneous
+
+We provide `build/main_misc` to test additional benchmarks, including offline/preprocessing cost measurement. You can simply run this executable to see the results.
+
+### Quantization with Real-World Data
+
+In `quant_real_data/`, we provide useful `.ipynb` notebooks for processing real-world data with the proposed mixed-precision quantization. You can follow the instruction once you prepare the datasets/libraries required for each qunatization. You can find detailed explanations at the paragraph `Real-World Datasets Used in the Paper`.
+
 ## Core Building Blocks
 
 ### Fast Polynomial Evaluation
@@ -162,10 +171,11 @@ These paths are used by the FPMT/FPSI implementations according to their packing
 ## Repository Layout
 
 ```text
-core/       FHE context, polynomial operations, OPE, and packed matrix operations
-hamming/    Hamming-distance FPMT/FPSI implementation
-cosine/     Cosine-similarity FPMT/FPSI implementation
-src/        Command-line entry points
+core/             FHE context, polynomial operations, OPE, and packed matrix operations
+hamming/          Hamming-distance FPMT/FPSI implementation
+cosine/           Cosine-similarity FPMT/FPSI implementation
+src/              Command-line entry points
+quant_real_data/  Provides some example codes for processing real-world data with the proposed quantization.
 ```
 
 ## Real-World Datasets Used in the Paper
@@ -183,7 +193,7 @@ Dataset downloaders and feature-extraction scripts are not included in the curre
 - **Copyright:** MIRFLICKR-1M — https://press.liacs.nl/mirflickr/mirdownload.html
 - **Copyright feature extraction:** Meta PDQ — https://developers.facebook.com/docs/threat-exchange/
 - **Face:** LFW / InsightFace — https://github.com/deepinsight/insightface/tree/master/recognition/_datasets_
-- **Face feature extraction:** InsightFace model zoo (ArcFace / IResNet100) — https://github.com/deepinsight/insightface/tree/master/model_zoo
+- **Face feature extraction:** InsightFace model zoo (ArcFace / IResNet100 / Glint360K) — https://github.com/deepinsight/insightface/tree/master/model_zoo
 - **Fingerprint:** FVC2004 DB2 — https://github.com/robertvazan/fingerprint-datasets#fvc2004-db2-b
 - **Fingerprint feature extraction:** fixed-length fingerprint extractors — https://github.com/tim-rohwedder/fixed-length-fingerprint-extractors
 
@@ -207,4 +217,4 @@ The comparison implementations referenced by the paper are maintained separately
 
 ## AI Use Disclosure
 
-The authors used Anthrophic Opus 5 and ChatGPT 5.6 Sol to clean up the README file and write benchmark codes. All the core building blocks are written by the authors, and we audited and confirmed all the AI-generated contents in the codebase.
+The authors used Anthrophic Claude Opus 5 and OpenAI ChatGPT 5.6 Sol to clean up the README file and write benchmark codes. All the core building blocks are written by the authors, and we audited and confirmed all the AI-generated contents in the codebase.
