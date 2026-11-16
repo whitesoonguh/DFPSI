@@ -256,4 +256,4 @@ The comparison implementations referenced by the paper are maintained separately
 
 ## AI Use Disclosure
 
-The authors used Anthropic Claude Opus 5 and OpenAI ChatGPT 5.6 Sol to clean up the README file and write benchmark codes. All the core building blocks are written by the authors, and we audited and confirmed all the AI-generated contents in the codebase.
+The authors used Anthropic Claude Opus 5.5 and OpenAI ChatGPT 5.6 Sol to clean up the README file and write benchmark codes. All the core building blocks are written by the authors, and we audited and confirmed all the AI-generated contents in the codebase.
