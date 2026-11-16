@@ -9,7 +9,10 @@ int main(int argc, char* argv[]) {
                   << "  mode 0: FPMT ours\n"
                   << "  mode 1: FPMT naive\n"
                   << "  mode 2: FPSI ours   (needs numQuery)\n"
-                  << "  mode 3: FPSI naive  (needs numQuery)" << std::endl;
+                  << "  mode 3: FPSI naive  (needs numQuery)\n"
+                  << "  mode 4: FPMT ours, randomized [HMS25]\n"
+                  << "  mode 5: FPSI ours, randomized [HMS25] (needs numQuery)\n"
+                  << "  mode 6: FPMT naive, randomized [HMS25]" << std::endl;
         return 1;
     }
     uint32_t numItem  = std::stoi(argv[1]);
@@ -32,6 +35,18 @@ int main(int argc, char* argv[]) {
     }
     else if (mode == 3) {
         testFPSIHammingNaive(numItem, numQuery, dim, thres);
+        return 0;
+    }
+    else if (mode == 4) {
+        testFPMTHammingE(numItem, dim, thres);
+        return 0;
+    }
+    else if (mode == 5) {
+        testFPSIHammingE(numItem, numQuery, dim, thres);
+        return 0;
+    }
+    else if (mode == 6) {
+        testFPMTHammingNaiveE(numItem, dim, thres);
         return 0;
     }
     std::cerr << "unknown mode: " << mode << std::endl;

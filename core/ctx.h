@@ -2,6 +2,7 @@
 #define _UTIL_H
 
 #include "core/common.h"
+#include "randbfv/randbfv.h"
 
 struct FHECTX {
     CryptoContext<DCRTPoly> cc;
@@ -10,6 +11,7 @@ struct FHECTX {
     uint32_t ringDim;
     uint64_t modulus;
     uint32_t dim;
+    std::shared_ptr<RANDBFVCTX> randbfvCtx;     // randomized BFV (initParamsE only)
 
     FHECTX() = default;
 };  

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# DFPSI — HEXL-enabled OpenFHE with 1 x 40-bit noise flooding, plus DFPSI.
+# DFPSI — HEXL-enabled OpenFHE with the randbfv t | Q patch, plus DFPSI.
 #
 #   docker build -t dfpsi .
 #   docker run --rm -it dfpsi
@@ -25,9 +25,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /dfpsi
 
-# Only the OpenFHE build script — keeps this layer independent of DFPSI sources.
+# Only the OpenFHE build script and the t | Q patch it applies — keeps this layer
+# independent of the other DFPSI sources.
 COPY build_openfhe.sh ./
-RUN chmod +x build_openfhe.sh && ./build_openfhe.sh
+COPY randbfv/openfhe_patch/ ./randbfv/openfhe_patch/
+# JOBS (ARG above) caps the parallel compile jobs of the OpenFHE build
+RUN chmod +x build_openfhe.sh && JOBS="${JOBS}" ./build_openfhe.sh
 
 # ---------------------------------------------------------------------------
 
@@ -40,6 +43,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         cmake \
         libomp-dev \
+        libsodium-dev \
+        procps \
+        python3 \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -52,6 +58,7 @@ COPY CMakeLists.txt ./
 COPY core/    ./core/
 COPY cosine/  ./cosine/
 COPY hamming/ ./hamming/
+COPY randbfv/ ./randbfv/
 COPY src/     ./src/
 COPY scripts/ ./scripts/
 
@@ -65,6 +72,10 @@ RUN cmake -S . -B build \
 
 # OpenFHE and HEXL are shared libraries living in the staging tree.
 ENV LD_LIBRARY_PATH=/dfpsi/openfhe-configurator/openfhe-staging/install/lib:/dfpsi/openfhe-configurator/openfhe-staging/openfhe-development/build/lib
+
+# Same check as after the native build: every randbfv operation against its expected plaintext
+# and error bound (non-zero exit, and so a failed image build, on any failure; about 1 s)
+RUN ./build/test_randbfv
 
 # Start at the repository root so that the commands documented in README
 # (./build/main_*, ./scripts/*) work unchanged inside the container.

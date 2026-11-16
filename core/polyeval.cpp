@@ -1,27 +1,6 @@
 #include "polyeval.h"
 
 
-// Linear 
-Ciphertext<DCRTPoly> PolyEvalLinear(
-    FHECTX &ctx,
-    const OPEPowers &powers,
-    std::vector<Plaintext> &coeffs 
-) {
-    const std::vector<Ciphertext<DCRTPoly>> &powvals = powers.babyPowers;
-    uint32_t degree = coeffs.size();
-
-    Ciphertext<DCRTPoly> ret = ctx.cc->EvalMult(powvals[0], coeffs[1]);
-
-    for (uint32_t i = 1; i < degree - 1; i++) {
-        ctx.cc->EvalAddInPlace(
-            ret, ctx.cc->EvalMult(powvals[i], coeffs[i+1])
-        );
-    }
-    ctx.cc->EvalAddInPlace(ret, coeffs[0]);
-    return ret;
-}
-
-
 // BSGS
 Ciphertext<DCRTPoly> PolyEvalBSGS (
     FHECTX &ctx,
@@ -79,11 +58,5 @@ Ciphertext<DCRTPoly> PolyEvalOPE (
     const OPEPowers &powers,
     std::vector<Plaintext> &coeffs
 ) {
-    if (powers.type == 1) {
-        return PolyEvalLinear(ctx, powers, coeffs);
-    }
-    else if (powers.type == 2) {
-        return PolyEvalBSGS(ctx, powers, coeffs);
-    }
-    else { throw std::runtime_error("invalid OPE type"); }
+    return PolyEvalBSGS(ctx, powers, coeffs);
 }

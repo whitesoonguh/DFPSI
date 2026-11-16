@@ -138,4 +138,80 @@ Ciphertext<DCRTPoly> sendOPECompSPFPMT(
     return ret;
 }
 
+
+// Randomized ([HMS25]) versions
+
+uint64_t nextModulusForRing(uint64_t from, uint32_t twoN) {
+    uint64_t c = (from - 1 + twoN - 1) / twoN * twoN + 1;   // smallest value = 1 mod 2n that is >= from
+    while (!MillerRabinPrimalityTest(NativeInteger(c))) c += twoN;
+    return c;
+}
+
+PreComputedE sendPrecompPMTE(
+    DFPSICTX &psictx,
+    const PreComputed &preComp,
+    const std::vector<PayloadCoeffs> &dbCoeffs
+) {
+    const BoundParams &bp = psictx.dcCtx.randbfvCtx->bp;
+    std::vector<LiftedChunk> dcLiftings = sampleChunkErrors(
+        psictx.dcCtx, dbCoeffs, dcCtxBoundPMT(bp, psictx.dim).Bin
+    );
+    return precompE(
+        psictx.dcCtx, psictx.tcCtx, psictx.totalDegree,
+        preComp.compPolys, preComp.shares.size(), std::move(dcLiftings)
+    );
+}
+
+PreComputedE sendPrecompPSIE(
+    DFPSICTX &psictx,
+    const PreComputed &preComp,
+    const std::vector<PayloadCoeffs> &dbCoeffs
+) {
+    const BoundParams &bp = psictx.dcCtx.randbfvCtx->bp;
+    std::vector<LiftedChunk> dcLiftings = sampleChunkErrors(
+        psictx.dcCtx, dbCoeffs, dcCtxBoundPSI(bp, psictx.dim).Bin
+    );
+    return precompE(
+        psictx.dcCtx, psictx.tcCtx, psictx.totalDegree,
+        preComp.compPolys, preComp.shares.size(), std::move(dcLiftings)
+    );
+}
+
+std::vector<Ciphertext<DCRTPoly>> sendPMTDistCompE(
+    DFPSICTX &psictx,
+    const PreComputedE &preCompE,
+    const Ciphertext<DCRTPoly> &query,
+    std::vector<Plaintext> &shares
+) {
+    return distCompPMT_E(psictx.dcCtx, preCompE.dcLiftings, query, shares, preCompE.dcRand);
+}
+
+std::vector<Ciphertext<DCRTPoly>> sendPSIDistCompE(
+    DFPSICTX &psictx,
+    const PreComputedE &preCompE,
+    const std::vector<Ciphertext<DCRTPoly>> &query,
+    std::vector<Plaintext> &shares
+) {
+    return distCompPSI_E(psictx.dcCtx, preCompE.dcLiftings, query, shares, preCompE.dcRand);
+}
+
+std::vector<Ciphertext<DCRTPoly>> sendOPECompE(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    const PreComputedE &preCompE,
+    std::vector<std::vector<Plaintext>> &coeffs
+) {
+    return opeComp_E(ctx.tcCtx, seeds, preCompE.tcLiftings, coeffs, preCompE.tcRand);
+}
+
+Ciphertext<DCRTPoly> sendOPECompSPFPMTE(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    const PreComputedE &preCompE,
+    const PreComputedSPE &preCompSPE,
+    std::vector<std::vector<Plaintext>> &coeffs
+) {
+    return opeCompSP_E(ctx.tcCtx, seeds, preCompE.tcLiftings, coeffs, preCompSPE);
+}
+
 } // namespace cosine 

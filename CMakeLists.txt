@@ -18,10 +18,42 @@ set(
 
 find_package(OpenMP REQUIRED)
 
+# libsodium: ChaCha20 keystream for the random words of the randbfv samplers
+find_path(SODIUM_INCLUDE_DIR sodium.h)
+find_library(SODIUM_LIBRARY sodium)
+if(NOT SODIUM_INCLUDE_DIR OR NOT SODIUM_LIBRARY)
+    message(FATAL_ERROR "libsodium not found (headers and library; e.g. apt install libsodium-dev)")
+endif()
+
+# The install built by ./build_openfhe.sh comes first, even when OpenFHE_DIR, OpenFHE_ROOT or
+# CMAKE_PREFIX_PATH in the environment point to another OpenFHE; otherwise the default search.
 find_package(
-    OpenFHE CONFIG REQUIRED
-    HINTS "${DFPSI_OPENFHE_ROOT}/lib/OpenFHE"
+    OpenFHE CONFIG QUIET
+    PATHS "${DFPSI_OPENFHE_ROOT}/lib/OpenFHE"
+    NO_DEFAULT_PATH
 )
+if(NOT OpenFHE_FOUND)
+    find_package(
+        OpenFHE CONFIG REQUIRED
+        HINTS "${DFPSI_OPENFHE_ROOT}/lib/OpenFHE"
+    )
+endif()
+
+# randbfv needs the t | Q patch of randbfv/openfhe_patch/patch_t_divides_q.py (applied by
+# build_openfhe.sh); with an unpatched OpenFHE, randbfv/ does not compile (no GetQDivtModq)
+set(DFPSI_RNS_HEADER "${OpenFHE_INCLUDE}/pke/schemerns/rns-cryptoparameters.h")
+if(NOT EXISTS "${DFPSI_RNS_HEADER}")
+    message(FATAL_ERROR "OpenFHE header not found: ${DFPSI_RNS_HEADER}")
+endif()
+file(STRINGS "${DFPSI_RNS_HEADER}" DFPSI_TQ_PATCH REGEX "GetQDivtModq")
+if(NOT DFPSI_TQ_PATCH)
+    message(FATAL_ERROR
+        "The OpenFHE found at ${OpenFHE_DIR} is not patched for t | Q (randbfv). "
+        "Build it with ./build_openfhe.sh (installs to ${DFPSI_OPENFHE_ROOT}), or pass "
+        "-DDFPSI_OPENFHE_ROOT=<install prefix of an OpenFHE built by build_openfhe.sh>. "
+        "If build/ was configured before, delete build/CMakeCache.txt first.")
+endif()
+message(STATUS "OpenFHE t | Q patch (randbfv): found in ${DFPSI_RNS_HEADER}")
 
 # OpenFHE's HEXL-enabled package exports OpenFHE_INTEL_HEXL_HINT_DIR.
 # Keep fallbacks for the default configurator install layout as well.  A
@@ -76,12 +108,45 @@ else()
     )
 endif()
 
+# Randomized (ciphertext-simulatable) BFV on OpenFHE, see randbfv/randbfv.h.
+# Requires OpenFHE patched with randbfv/openfhe_patch/patch_t_divides_q.py.
+add_library(RANDBFV
+    randbfv/bounds.cpp
+    randbfv/context.cpp
+    randbfv/ops.cpp
+    randbfv/sampler.cpp
+)
+
+target_include_directories(
+    RANDBFV
+    PUBLIC ${PROJECT_SOURCE_DIR}
+    PRIVATE ${SODIUM_INCLUDE_DIR}
+)
+
+target_link_libraries(
+    RANDBFV
+    PUBLIC
+        ${DFPSI_OPENFHE_LIBRARIES}
+        HEXL::hexl
+        OpenMP::OpenMP_CXX
+        quadmath
+        ${SODIUM_LIBRARY}
+)
+
+add_executable(test_randbfv randbfv/test_randbfv.cpp)
+target_link_libraries(test_randbfv PRIVATE RANDBFV)
+
 add_library(DFPSICORE
+    core/bounds_e.cpp
     core/ctx.cpp
     core/exp_powers.cpp
     core/matmul.cpp
     core/poly.cpp
     core/polyeval.cpp
+    core/check_e.cpp
+    core/ctx_e.cpp
+    core/eval_e.cpp
+    core/precomp_e.cpp
 )
 
 target_include_directories(
@@ -92,6 +157,7 @@ target_include_directories(
 target_link_libraries(
     DFPSICORE
     PUBLIC
+        RANDBFV
         ${DFPSI_OPENFHE_LIBRARIES}
         HEXL::hexl
         OpenMP::OpenMP_CXX

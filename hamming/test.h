@@ -33,4 +33,24 @@ void testFPSIHammingNaive(
     uint32_t thres    
 );
 
-#endif 
+// Randomized ([HMS25]) versions
+void testFPMTHammingE(
+    uint32_t numItem,
+    uint32_t dim,
+    uint32_t thres
+);
+
+void testFPSIHammingE(
+    uint32_t numItem,
+    uint32_t numQuery,
+    uint32_t dim,
+    uint32_t thres
+);
+
+void testFPMTHammingNaiveE(
+    uint32_t numItem,
+    uint32_t dim,
+    uint32_t thres
+);
+
+#endif

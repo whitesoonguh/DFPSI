@@ -8,8 +8,93 @@
 
 #include <iostream>
 #include <chrono>
+#include <string>
 
-int main() {
+// One row per randomized context: the parameters (Table 8) and the key generation time (Table 14)
+// of the contexts the randomized protocols build for the paper's settings
+static void _printCtxRow(const char *setting, const char *which, FHECTX &ctx) {
+    RANDBFVCTX &r = *ctx.randbfvCtx;
+    Plaintext _ptxt = ctx.cc->MakePackedPlaintext(std::vector<int64_t>(ctx.ringDim, 42));
+    Ciphertext<DCRTPoly> _ctxt = ctx.cc->Encrypt(ctx.sk, _ptxt);
+    double ctKB = kB(sub(serBytes(_ctxt), serBytes(ctx.cc)));
+    printf("CTXROW %-24s %-10s t=%llu n=%u limbs=%zu log2Q=%.2f ct_kB=%.3f keygen_ms=%.1f\n",
+           setting, which, (unsigned long long)r.modulus, r.ringDim, r.moduli.size(), r.bp.logQ,
+           ctKB, r.keygenMs);
+    fflush(stdout);
+}
+
+// OpenFHE keeps every context's evaluation keys in static maps until they are cleared
+static void _releaseKeys() {
+    CryptoContextImpl<DCRTPoly>::ClearEvalMultKeys();
+    CryptoContextImpl<DCRTPoly>::ClearEvalAutomorphismKeys();
+    CryptoContextFactory<DCRTPoly>::ReleaseAllContexts();
+}
+
+static void _benchRandContexts() {
+    std::cout << "[Bench R] Randomized ([HMS25]) contexts: parameters and key generation time" << std::endl;
+    std::cout << "  (dcCtx with rotation keys 1..d-1, as the protocols generate them)" << std::endl;
+    char label[64];
+    {
+        using namespace hamming;
+        // FPMT: Table 9-11 (d, tau), Table 4 (512, 7), Table 6a upper (256, 79/86)
+        const uint32_t pmt[][2] = {
+            {512, 8}, {512, 16}, {512, 32}, {512, 64}, {512, 128}, {512, 256},
+            {64, 16}, {128, 32}, {256, 64}, {1024, 256}, {512, 7}, {256, 79}, {256, 86}
+        };
+        for (auto &s : pmt) {
+            snprintf(label, sizeof(label), "ham FPMT d=%u tau=%u", s[0], s[1]);
+            DFPSICTX c = makeContextE(65537, s[0], s[1], dcCtxBoundPMT);
+            _printCtxRow(label, "dcCtx(R)", c.dcCtx);
+            _printCtxRow(label, "tcCtx", c.tcCtx);
+            _releaseKeys();
+        }
+        // FPSI: Table 5
+        snprintf(label, sizeof(label), "ham FPSI d=128 tau=4");
+        DFPSICTX c = makeContextE(65537, 128, 4, dcCtxBoundPSI);
+        _printCtxRow(label, "dcCtx(R)", c.dcCtx);
+        _printCtxRow(label, "tcCtx", c.tcCtx);
+        _releaseKeys();
+        // naive (Table 2), without the rotation keys (d = 512 needs 511 of them at this size)
+        for (uint32_t tau : {8u, 32u, 128u}) {
+            snprintf(label, sizeof(label), "ham naive d=512 tau=%u", tau);
+            FHECTX nc = makeNaiveContextE(65537, 512, tau, false);
+            _printCtxRow(label, "naiveCtx", nc);
+            _releaseKeys();
+        }
+    }
+    {
+        using namespace cosine;
+        const uint32_t prec[][2] = {{11, 5}, {15, 5}, {11, 8}, {15, 8}};
+        for (auto &q : prec) {
+            snprintf(label, sizeof(label), "cos FPMT (%u,%u)", q[0], q[1]);
+            DFPSICTX c = makeContextE(512, q[0], q[1], 0.3, dcCtxBoundPMT);
+            _printCtxRow(label, "dcCtx(R)", c.dcCtx);
+            _printCtxRow(label, "tcCtx", c.tcCtx);
+
+            snprintf(label, sizeof(label), "cos FPSI (%u,%u)", q[0], q[1]);
+            DFPSICTX f = makeContextE(512, q[0], q[1], 0.3, dcCtxBoundPSI);
+            _printCtxRow(label, "dcCtx(R)", f.dcCtx);
+            _printCtxRow(label, "tcCtx", f.tcCtx);
+
+            snprintf(label, sizeof(label), "cos SP N=2^16 (%u,%u)", q[0], q[1]);
+            DFPSICTX sp = makeContextE(512, q[0], q[1], 0.3, dcCtxBoundPMT, 1u << 16);
+            _printCtxRow(label, "tcCtx(SP)", sp.tcCtx);
+            _releaseKeys();
+        }
+    }
+}
+
+int main(int argc, char* argv[]) {
+    if (argc > 1 && std::string(argv[1]) == "rand") {
+        _benchRandContexts();
+        return 0;
+    }
+    if (argc > 1) {
+        std::cerr << "Usage: " << argv[0] << " [rand]\n"
+                  << "  (no argument): original benchmarks (Tables 8, 13, 14)\n"
+                  << "  rand         : randomized ([HMS25]) contexts, parameters and key generation (Tables 8, 14)" << std::endl;
+        return 1;
+    }
 
     // Benchmark #1 
     {

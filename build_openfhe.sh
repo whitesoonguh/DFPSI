@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# HEXL-enabled OpenFHE with NoiseFlooding set to 1 x 40-bit modulus.
+# HEXL-enabled OpenFHE with the randbfv t | Q patch.
 #
 # Run this from OUTSIDE openfhe-configurator. The script never writes into
 # your working directory and leaves no files inside the clone.
@@ -13,9 +13,11 @@
 # Env:
 #   OPENFHE_INSTALL_DIR   install prefix (default: <target>/openfhe-staging/install)
 #   CMAKE_FLAGS           extra cmake args
+#   JOBS                  parallel compile jobs (default: min(nproc, MemAvailable / 2 GB))
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="${1:-./openfhe-configurator}"
 REPO="https://github.com/openfheorg/openfhe-configurator.git"
 BACKUP_DIR="$(mktemp -d)"          # backups live OUTSIDE the clone
@@ -27,6 +29,15 @@ die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 for t in git cmake make g++ python3; do
   command -v "$t" >/dev/null || die "missing required tool: $t"
 done
+
+# about 1 GB per compile job was measured for this build; 2 GB per job leaves a margin
+if [[ -z "${JOBS:-}" ]]; then
+  mem_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo)
+  JOBS=$(( mem_kb / (2 * 1024 * 1024) ))
+  (( JOBS > $(nproc) )) && JOBS=$(nproc)
+  (( JOBS < 1 )) && JOBS=1
+fi
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer, got '$JOBS'"
 
 # ------------------------------------------------------------------ clone ---
 if [[ -d "$TARGET/.git" ]]; then
@@ -63,31 +74,26 @@ say "Staging HEXL build"
 [[ -f "$TARGET/$HDR_REL" ]] || die "staging failed: $HDR_REL missing."
 
 # ------------------------------------------------------------------ patch ---
-# openfhe-development v1.5.1, src/pke/include/constants-defs.h:
-#   NUM_MODULI_MULTIPARTY : 2                          -> 1
-#   MULTIPARTY_MOD_SIZE   : 60 / MAX_MODULUS_SIZE      -> 40
-say "Patching NoiseFlooding -> 1 x 40 bits"
-HDR="$TARGET/$HDR_REL"
-cp "$HDR" "$BACKUP_DIR/constants-defs.h.orig"
-
-python3 - "$HDR" <<'PY'
-import re, sys
-path = sys.argv[1]
-src  = open(path).read()
-for pat, rep, name, want in [
-    (r'(\bNUM_MODULI_MULTIPARTY\s*=\s*)[A-Za-z0-9_]+', r'\g<1>1',  'NUM_MODULI_MULTIPARTY', 1),
-    (r'(\bMULTIPARTY_MOD_SIZE\s*=\s*)[A-Za-z0-9_]+',   r'\g<1>40', 'MULTIPARTY_MOD_SIZE',   2),
-]:
-    src, n = re.subn(pat, rep, src)
-    if n != want:
-        sys.exit(f"patch failed: {name} matched {n}x, expected {want}. Upstream layout changed.")
-open(path, 'w').write(src)
-PY
-
-diff -u "$BACKUP_DIR/constants-defs.h.orig" "$HDR" || true
+# randbfv: BFVRNS with t | Q (q_0 = t * p); see randbfv/openfhe_patch/patch_t_divides_q.py
+say "Patching BFVRNS for t | Q (randbfv)"
+python3 "$SCRIPT_DIR/randbfv/openfhe_patch/patch_t_divides_q.py" "$TARGET/openfhe-staging/openfhe-development"
 
 # ------------------------------------------------------------------ build ---
-say "Building"
-( cd "$TARGET" && scripts/build-openfhe-development.sh )
+# The upstream scripts/build-openfhe-development.sh runs an unbounded `make -j`, which can
+# exhaust memory. A `make` shim in the temporary directory (outside the clone) turns a bare
+# -j into -j$JOBS; sub-makes share its job server.
+mkdir -p "$BACKUP_DIR/bin"
+cat > "$BACKUP_DIR/bin/make" <<EOF
+#!/usr/bin/env bash
+args=()
+for a in "\$@"; do
+  if [[ "\$a" == "-j" ]]; then args+=("-j$JOBS"); else args+=("\$a"); fi
+done
+exec "$(command -v make)" "\${args[@]}"
+EOF
+chmod +x "$BACKUP_DIR/bin/make"
+
+say "Building (make -j$JOBS)"
+( cd "$TARGET" && PATH="$BACKUP_DIR/bin:$PATH" scripts/build-openfhe-development.sh )
 
 say "Done -> ${OPENFHE_INSTALL_DIR:-$TARGET/openfhe-staging/install}"

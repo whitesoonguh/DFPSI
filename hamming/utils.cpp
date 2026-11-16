@@ -107,7 +107,9 @@ PreComputed fetchCompCircuits(
 
     // Handle Coeffs
     uint32_t tcRingDim = tcCtx.ringDim;
-    uint32_t numChunksTc = (numItems + tcRingDim - 1) / tcRingDim;
+    // The receiver repacks all numChunksDc * dcRingDim slots of [[a_x]] into tcCtx chunks
+    // (recvOPEPrepare), so the coefficient chunks must cover the same number of slots.
+    uint32_t numChunksTc = (numChunksDc * dcRingDim + tcRingDim - 1) / tcRingDim;
     std::vector<std::vector<Plaintext>> compPolys(
         numChunksTc, std::vector<Plaintext>(numCoeffs)
     );
@@ -121,8 +123,8 @@ PreComputed fetchCompCircuits(
     #pragma omp parallel for
     for (uint32_t i = 0; i < numChunksTc; i++) {
         uint32_t lo = i * tcRingDim;
-        uint32_t hi = std::min(lo + tcRingDim, numItems);        
-        uint32_t len = hi - lo;
+        uint32_t hi = std::min(lo + tcRingDim, numItems);
+        uint32_t len = hi > lo ? hi - lo : 0;   // padding chunks get zero polynomials
 
         for (uint32_t j = 0; j < numCoeffs; j++ ) {
             std::vector<int64_t> _tmpelt(tcRingDim, 0);

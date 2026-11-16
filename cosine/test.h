@@ -33,5 +33,9 @@ void testFPMTCosineSP(
     double thres
 );
 
+// Randomized ([HMS25]) versions
+void testFPMTCosineE(uint32_t numItem, uint32_t dim, uint32_t q1, uint32_t q2, double thres);
+void testFPSICosineE(uint32_t numItem, uint32_t numQuery, uint32_t dim, uint32_t q1, uint32_t q2, double thres);
+void testFPMTCosineSPE(uint32_t numItem, uint32_t dim, uint32_t q1, uint32_t q2, double thres);
 
-#endif 
+#endif

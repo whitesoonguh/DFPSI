@@ -13,15 +13,12 @@ FHECTX initParams (
     params.SetDigitSize(30);
     // For AVX512ifma path in HEXL
     params.SetScalingModSize(50);                  
-    // We use noise flooding for security 
-    params.SetMultipartyMode(NOISE_FLOODING_MULTIPARTY);
 
     CryptoContext<DCRTPoly> cc = GenCryptoContext(params);
     cc->Enable(PKE);
     cc->Enable(KEYSWITCH);
     cc->Enable(LEVELEDSHE);
     cc->Enable(ADVANCEDSHE);
-    cc->Enable(MULTIPARTY);
 
     KeyPair<DCRTPoly> keys = cc->KeyGen();
     cc->EvalMultKeyGen(keys.secretKey);
