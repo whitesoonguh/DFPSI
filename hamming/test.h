@@ -53,4 +53,17 @@ void testFPMTHammingNaiveE(
     uint32_t thres
 );
 
+// Sender privacy (FPMT, Section 5.3), deterministic and randomized ([HMS25])
+void testFPMTHammingSP(
+    uint32_t numItem,
+    uint32_t dim,
+    uint32_t thres
+);
+
+void testFPMTHammingSPE(
+    uint32_t numItem,
+    uint32_t dim,
+    uint32_t thres
+);
+
 #endif

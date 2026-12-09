@@ -5,6 +5,119 @@
 
 // It may be moved to test code in the future.
 
+// DFPSI_CHECK (never timed): the outputs must be 0 or 1, and an output may differ from cos > thres only when
+// |cos - thres| is within the bound of Theorem 3, sqrt(d) / 2^(n1-2) + d / 2^(2 n1 - 2) + xi / 2^(2 n1 - 1)
+// + 1 / 2^(n2 - 2) with n1 = q1, n2 = q2 and xi = p - 2^(2 n1 - 1) + 1 for the plaintext modulus p of dcCtx
+static double _thm3Bound(uint32_t dim, uint32_t q1, uint32_t q2, uint64_t p) {
+    double xi = (double)p - std::ldexp(1.0, 2 * (int)q1 - 1) + 1.0;
+    return std::sqrt((double)dim) / std::ldexp(1.0, (int)q1 - 2) + (double)dim / std::ldexp(1.0, 2 * (int)q1 - 2)
+         + xi / std::ldexp(1.0, 2 * (int)q1 - 1) + 1.0 / std::ldexp(1.0, (int)q2 - 2);
+}
+
+static double _cosOf(const std::vector<double> &a, const std::vector<double> &b) {
+    double s = 0;
+    for (size_t i = 0; i < a.size(); i++) { s += a[i] * b[i]; }
+    return s;
+}
+
+// DFPSI_CHECK (never timed): data[0] is replaced by an item with cos 0.6 to the query, so that the
+// check sees a match: data[0] = 0.6 * query + 0.8 * u with u a unit vector orthogonal to query
+static void _plantMatchesCos(
+    std::vector<std::vector<double>> &data,
+    const std::vector<double> &query
+) {
+    if (data.empty()) { return; }
+    const double c = 0.6, s = 0.8;                  // s = sqrt(1 - c^2)
+    std::vector<double> u = data[0];
+    double proj = _cosOf(u, query);
+    for (size_t j = 0; j < u.size(); j++) { u[j] -= proj * query[j]; }
+    normalize(u);
+    for (size_t j = 0; j < u.size(); j++) { data[0][j] = c * query[j] + s * u[j]; }
+}
+
+struct _CosTally {
+    double bound = 0;
+    size_t items = 0, agree = 0, nonBinary = 0, outside = 0;
+    double maxGap = 0;
+    void add(double c, double thres, int64_t out) {
+        bool want = c > thres;
+        items++;
+        nonBinary += (out != 0 && out != 1);
+        if (want == (out == 1)) { agree++; return; }
+        double gap = std::fabs(c - thres);
+        maxGap = std::max(maxGap, gap);
+        outside += (gap > bound);
+    }
+    void print(const char *label) const {
+        printf("\n=== DFPSI_CHECK: output = 1(cos > thres) up to the bound of Theorem 3 (%.4f) ===\n", bound);
+        printf("  %-8s items %zu, agree with cos > thres %zu, disagree %zu (max |cos - thres| %.4f, beyond the bound %zu), "
+               "outputs not in {0, 1} %zu   %s\n", label, items, agree, items - agree, maxGap, outside, nonBinary,
+               (outside == 0 && nonBinary == 0) ? "ok" : "FAIL");
+    }
+};
+
+// FPMT (diagonal encoding): output slot i is item i
+static void _checkCosFPMT(
+    const std::vector<int64_t> &ret,
+    const std::vector<std::vector<double>> &data,
+    const std::vector<double> &query,
+    double thres,
+    double bound
+) {
+    _CosTally tally;
+    tally.bound = bound;
+    for (size_t i = 0; i < data.size(); i++) { tally.add(_cosOf(data[i], query), thres, ret[i]); }
+    tally.print("FPMT");
+}
+
+// FPSI (dense encoding): slot k of chunk c is item c * h + (k mod h) against query k / h, h = ringDim / numQuery
+static void _checkCosFPSI(
+    const std::vector<int64_t> &ret,
+    const std::vector<std::vector<double>> &data,
+    const std::vector<std::vector<double>> &query,
+    double thres,
+    uint32_t ringDim,
+    double bound
+) {
+    size_t numQuery = query.size();
+    size_t h = ringDim / numQuery;
+    _CosTally tally;
+    tally.bound = bound;
+    for (size_t c = 0; c * h < data.size(); c++) {
+        for (size_t k = 0; k < numQuery * h; k++) {
+            size_t item = c * h + k % h;
+            if (item >= data.size()) { continue; }
+            tally.add(_cosOf(data[item], query[k / h]), thres, ret[c * ringDim + k]);
+        }
+    }
+    tally.print("FPSI");
+}
+
+// Sender privacy: every slot holds r * (number of matches) with r != 0. The output must be nonzero if an item
+// has cos > thres + bound and zero if every item has cos <= thres - bound; otherwise the check is undetermined.
+static void _checkCosSP(
+    const std::vector<int64_t> &ret,
+    uint32_t ringDim,
+    const std::vector<std::vector<double>> &data,
+    const std::vector<double> &query,
+    double thres,
+    double bound
+) {
+    size_t sure = 0, possible = 0, unequal = 0;
+    for (const auto &x : data) {
+        double c = _cosOf(x, query);
+        sure += (c > thres + bound);
+        possible += (c > thres - bound);
+    }
+    for (uint32_t i = 0; i < ringDim; i++) { unequal += (ret[i] != ret[0]); }
+    const char *verdict = unequal ? "FAIL"
+                        : sure ? (ret[0] != 0 ? "ok" : "FAIL")
+                        : possible == 0 ? (ret[0] == 0 ? "ok" : "FAIL") : "undetermined";
+    printf("\n=== DFPSI_CHECK: sender privacy output = r * #matches in every slot ===\n");
+    printf("  %-8s items with cos > thres + bound %zu, with cos > thres - bound %zu; slot 0 %s, slots differing from "
+           "slot 0 %zu   %s\n", "SP", sure, possible, ret[0] ? "nonzero" : "zero", unequal, verdict);
+}
+
 void testFPMTCosine(
     uint32_t numItem,
     uint32_t dim,
@@ -23,7 +136,7 @@ void testFPMTCosine(
 
     std::cout << "<<< Context Generation >>>" << std::endl;
     t0 = clk::now();
-    DFPSICTX psictx = makeContext(dim, q1, q2, thres);
+    DFPSICTX psictx = makeContext(dim, q1, q2, thres, dcCtxBoundPMTDet);
     t1 = clk::now(); tCtx = ms(t0, t1);
 
     std::cout << "<<< Sender's PreComputation >>>" << std::endl;
@@ -63,7 +176,7 @@ void testFPMTCosine(
     t0 = clk::now();
     std::vector<int64_t> ret = recvOPERetrieve(psictx, thress);
     t1 = clk::now(); tFinal = ms(t0, t1);
-    (void)ret;
+    if (checkEnabled()) { _checkCosFPMT(ret, data, query, thres, _thm3Bound(dim, q1, q2, psictx.dcCtx.modulus)); }
 
     double online = tQuery + tDist + tOPEPrep + tOPEComp + tFinal;
     printf("\n=== Timing (ms)  numItem=%u dim=%u q1=%u q2=%u thres=%f ===\n",
@@ -141,13 +254,13 @@ void testFPSICosine(
     // CTX Setup
     std::cout << "<<< Context Generation >>>" << std::endl;
     t0 = clk::now();
-    DFPSICTX psictx = makeContext(dim, q1, q2, thres);
+    DFPSICTX psictx = makeContext(dim, q1, q2, thres, dcCtxBoundPSIDet);
     t1 = clk::now(); tCtx = ms(t0, t1);
 
     // Sender's Preprocessing
     std::cout << "<<< Sender's PreComputation >>>" << std::endl;
     t0 = clk::now();
-    PreComputed preComp = sendPrecompCircuit(psictx, numItem * numQuery);
+    PreComputed preComp = sendPrecompCircuit(psictx, numItem, numQuery);
     t1 = clk::now(); tPrecomp = ms(t0, t1);
 
     t0 = clk::now();
@@ -187,7 +300,7 @@ void testFPSICosine(
     t0 = clk::now();
     std::vector<int64_t> ret = recvOPERetrieve(psictx, thress);
     t1 = clk::now(); tFinal = ms(t0, t1);
-    (void)ret;
+    if (checkEnabled()) { _checkCosFPSI(ret, data, query, thres, psictx.dcCtx.ringDim, _thm3Bound(dim, q1, q2, psictx.dcCtx.modulus)); }
 
     double online = tQuery + tDist + tOPEPrep + tOPEComp + tFinal;
     printf("\n=== Timing (ms)  numItem=%u numQuery=%u dim=%u q1=%u q2=%u thres=%f ===\n",
@@ -257,10 +370,11 @@ void testFPMTCosineSP(
     std::vector<double> query = genRandomUnitVectorData(1, dim)[0];
     std::vector<std::vector<double>> data = genRandomUnitVectorData(numItem, dim);
     t1 = clk::now(); tData = ms(t0, t1);
+    if (checkEnabled()) { _plantMatchesCos(data, query); }
 
     std::cout << "<<< Context Generation >>>" << std::endl;
     t0 = clk::now();
-    DFPSICTX psictx = makeContext(dim, q1, q2, thres);
+    DFPSICTX psictx = makeContext(dim, q1, q2, thres, dcCtxBoundPMTDet, numItem);
     // Now we need rotation keys for tcCtx
     setupLogRotkeys(
        psictx.tcCtx.cc, psictx.tcCtx.sk, psictx.tcCtx.ringDim
@@ -304,7 +418,7 @@ void testFPMTCosineSP(
     t0 = clk::now();
     std::vector<int64_t> ret = recvOPERetrieve(psictx, {thress});
     t1 = clk::now(); tFinal = ms(t0, t1);
-    (void)ret;
+    if (checkEnabled()) { _checkCosSP(ret, psictx.tcCtx.ringDim, data, query, thres, _thm3Bound(dim, q1, q2, psictx.dcCtx.modulus)); }
 
     double online = tQuery + tDist + tOPEPrep + tOPEComp + tFinal;
     printf("\n=== Timing (ms)  numItem=%u dim=%u q1=%u q2=%u thres=%f ===\n",
@@ -428,7 +542,7 @@ void testFPMTCosineE(
     t0 = clk::now();
     std::vector<int64_t> ret = recvOPERetrieve(psictx, thress);
     t1 = clk::now(); tFinal = ms(t0, t1);
-    (void)ret;
+    if (checkEnabled()) { _checkCosFPMT(ret, data, query, thres, _thm3Bound(dim, q1, q2, psictx.dcCtx.modulus)); }
 
     double online = tQuery + tDist + tOPEPrep + tOPEComp + tFinal;
     printf("\n=== Timing (ms)  numItem=%u dim=%u q1=%u q2=%u thres=%f ===\n",
@@ -526,7 +640,7 @@ void testFPSICosineE(
     // Sender's Preprocessing
     std::cout << "<<< Sender's PreComputation >>>" << std::endl;
     t0 = clk::now();
-    PreComputed preComp = sendPrecompCircuit(psictx, numItem * numQuery);
+    PreComputed preComp = sendPrecompCircuit(psictx, numItem, numQuery);
     t1 = clk::now(); tPrecomp = ms(t0, t1);
 
     t0 = clk::now();
@@ -577,7 +691,7 @@ void testFPSICosineE(
     t0 = clk::now();
     std::vector<int64_t> ret = recvOPERetrieve(psictx, thress);
     t1 = clk::now(); tFinal = ms(t0, t1);
-    (void)ret;
+    if (checkEnabled()) { _checkCosFPSI(ret, data, query, thres, psictx.dcCtx.ringDim, _thm3Bound(dim, q1, q2, psictx.dcCtx.modulus)); }
 
     double online = tQuery + tDist + tOPEPrep + tOPEComp + tFinal;
     printf("\n=== Timing (ms)  numItem=%u numQuery=%u dim=%u q1=%u q2=%u thres=%f ===\n",
@@ -659,6 +773,7 @@ void testFPMTCosineSPE(
     std::vector<double> query = genRandomUnitVectorData(1, dim)[0];
     std::vector<std::vector<double>> data = genRandomUnitVectorData(numItem, dim);
     t1 = clk::now(); tData = ms(t0, t1);
+    if (checkEnabled()) { _plantMatchesCos(data, query); }
 
     std::cout << "<<< Context Generation >>>" << std::endl;
     t0 = clk::now();
@@ -682,7 +797,7 @@ void testFPMTCosineSPE(
     std::cout << "<<< Sender's Randomness (offline) >>>" << std::endl;
     t0 = clk::now();
     PreComputedSPE preCompSPE = precompSPE(psictx.tcCtx, preComp.compPolys);
-    PreComputedE preCompE = sendPrecompPMTE(psictx, PreComputed{preCompSPE.compPolys, preComp.shares}, dbCoeffs);
+    PreComputedE preCompE = sendPrecompPMTE(psictx, PreComputed{preCompSPE.compPolys, preComp.shares}, dbCoeffs, false);
     t1 = clk::now(); tRand = ms(t0, t1);
 
     std::cout << "<<< Sender's DB Lifting >>>" << std::endl;
@@ -718,7 +833,7 @@ void testFPMTCosineSPE(
     t0 = clk::now();
     std::vector<int64_t> ret = recvOPERetrieve(psictx, {thress});
     t1 = clk::now(); tFinal = ms(t0, t1);
-    (void)ret;
+    if (checkEnabled()) { _checkCosSP(ret, psictx.tcCtx.ringDim, data, query, thres, _thm3Bound(dim, q1, q2, psictx.dcCtx.modulus)); }
 
     double online = tQuery + tDist + tOPEPrep + tOPEComp + tFinal;
     printf("\n=== Timing (ms)  numItem=%u dim=%u q1=%u q2=%u thres=%f ===\n",

@@ -5,17 +5,18 @@ namespace cosine {
 // Sender's Behavior
 PreComputed sendPrecompCircuit (
     DFPSICTX &psictx,
-    uint32_t numItems
+    uint32_t numItems,
+    uint32_t numQuery
 ) {
     uint32_t dim = psictx.dim;
-    uint32_t thres = psictx.thres;
+    double thres = psictx.thres;
     uint32_t q2 = psictx.q2;
 
     std::vector<std::vector<int64_t>> lkupTable = makeLkupCompTable(
         psictx.nttCtx, dim, q2, thres
     );
 
-    return fetchCompCircuits(psictx.dcCtx, psictx.tcCtx, lkupTable, numItems, q2);
+    return fetchCompCircuits(psictx.dcCtx, psictx.tcCtx, lkupTable, numItems, q2, numQuery);
 }   
 
 std::vector<DiagChunk> sendPreparePMTDB(
@@ -132,7 +133,8 @@ Ciphertext<DCRTPoly> sendOPECompSPFPMT(
     std::uniform_int_distribution<int64_t> dist(
         -(int64_t)(prime/2), (int64_t)(prime/2)
     );            
-    int64_t r = dist(PseudoRandomNumberGenerator::GetPRNG());
+    int64_t r;
+    do { r = dist(PseudoRandomNumberGenerator::GetPRNG()); } while (r == 0);   // r != 0
     Plaintext _ptxt = tcCtx.cc->MakePackedPlaintext(std::vector<int64_t>(tcCtx.ringDim, r));
     ret = tcCtx.cc->EvalMult(ret, _ptxt);
     return ret;
@@ -150,7 +152,8 @@ uint64_t nextModulusForRing(uint64_t from, uint32_t twoN) {
 PreComputedE sendPrecompPMTE(
     DFPSICTX &psictx,
     const PreComputed &preComp,
-    const std::vector<PayloadCoeffs> &dbCoeffs
+    const std::vector<PayloadCoeffs> &dbCoeffs,
+    bool withTcRand
 ) {
     const BoundParams &bp = psictx.dcCtx.randbfvCtx->bp;
     std::vector<LiftedChunk> dcLiftings = sampleChunkErrors(
@@ -158,7 +161,7 @@ PreComputedE sendPrecompPMTE(
     );
     return precompE(
         psictx.dcCtx, psictx.tcCtx, psictx.totalDegree,
-        preComp.compPolys, preComp.shares.size(), std::move(dcLiftings)
+        preComp.compPolys, preComp.shares.size(), std::move(dcLiftings), withTcRand
     );
 }
 

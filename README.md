@@ -8,7 +8,7 @@ The current codebase supports:
 
 - Hamming-distance fuzzy private membership test (FPMT) and FPSI;
 - Cosine-similarity FPMT and FPSI;
-- OpenFHE with the Intel HEXL backend;
+- OpenFHE (v1.5.0) with the Intel HEXL backend;
 - Native finite-field polynomial utilities used by the protocol implementation.
 
 The codebase is written in C++17 and uses OpenMP for multi-threading.
@@ -61,6 +61,7 @@ openfhe-configurator/openfhe-staging/install
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j4
+./build/test_randbfv
 ```
 
 The default CMake configuration searches the dependency prefix produced by `build_openfhe.sh`, so `OpenFHE_DIR` does not need to be specified for the standard repository layout. This prefix is searched first, before `OpenFHE_DIR`, `OpenFHE_ROOT` or `CMAKE_PREFIX_PATH` from the environment, and CMake stops with an error if the OpenFHE it finds lacks the t | Q patch (the configure output prints the OpenFHE include directory and `OpenFHE t | Q patch (randbfv): found in ...`).
@@ -90,13 +91,15 @@ For convenience, we also provide the docker images that contain DFPSI with OpenF
 docker build -t dfpsi .
 ```
 
-The image build runs `build_openfhe.sh` (with the t | Q patch), builds DFPSI with the same CMake configuration as above (libsodium from `libsodium-dev`), and runs `build/test_randbfv`; a failed check fails the image build.
+The image build runs `build_openfhe.sh` (with the randomized BFV patch), builds DFPSI with the same CMake configuration as above (libsodium from `libsodium-dev`), and runs `build/test_randbfv`; a failed check fails the image build.
 
 Now you can start an interactive shell with:
 
 ```bash
-docker run --rm -it dfpsi
+docker run --rm -it -v "$PWD/results:/dfpsi/results" dfpsi
 ```
+
+The scripts write to `/dfpsi/results` in the container; the volume keeps them in `./results` on the host after the container exits.
 
 ## Usage
 
@@ -106,13 +109,15 @@ We provide useful scripts at `scripts/`
 
 The results are saved at `results`; you can find the summarized `.csv` file for online computation/communication, as well as the whole raw logs.
 
-`scripts/run_revision.sh` is the only experiment script; it runs every experiment of the paper with the randomized version only (`VARIANTS="rand"`) (`REPS` repetitions, default 1), step by step (`STEPS`, see its header; `DRYRUN=1` lists the planned runs):
+`scripts/exp_full.sh` runs every experiment of the paper with the randomized version (`REPS` repetitions, default 1), step by step (`STEPS`, see its header; `DRYRUN=1` prints the number of planned runs per step without running or writing anything); results go to `results/exp_full_<date>/<step>/`:
 
 | step | experiments |
 |---|---|
 | `misc` | `main_misc` (Tables 8, 13, 14) and `main_misc rand` (randomized contexts: parameters and key generation) |
-| `ham` | Hamming axes `n d tau` (Fig. 5a, Tables 9–11), `cmp_fpmt cmp_fpsi` (Tables 4, 5, 15, 16), `app1` (Table 6a), `abl` (Table 2), `mt` with `SCALE_THREADS` (Table 3) |
+| `ham` | Hamming axes `n d tau` (Fig. 5a, Tables 9–11), `cmp_fpmt cmp_fpsi` (Tables 4, 5, 15, 16), `app1` (Table 6a), `sp` (sender privacy, d = 256, τ = 79, 86, N = 2^20), `abl` (Table 2), `mt` with `SCALE_THREADS` (Table 3) |
 | `cos` | cosine axes `n` (Fig. 5b, Table 12), `cmp_fpmt cmp_fpsi` (Tables 6, 17), `bio` (Table 6a), `sp` (Table 18), `mt` with `SCALE_THREADS` (Table 3) |
+
+`scripts/exp_reduced.sh` runs the same steps with the protocol runs (`ham`, `cos`) at set sizes up to N = 2^16, except N = 100K in the Hamming FPMT comparison (results in `results/exp_reduced_<date>/<step>/`): the N sweeps (Fig. 5, Tables 9, 12) at N = 2^14, 2^15, 2^16; the Hamming FPMT comparison (Tables 4, 15) at N = 10K, 100K; the Hamming FPSI comparison (Tables 5, 16) at (M, N) = (2^8, 2^8), (2^10, 2^10); the cosine comparison (Tables 6, 17) as in `exp_full.sh`; the runs at N = 2^20 (Table 3, Hamming sender privacy) and N = 10^6 (Table 6a) at N = 2^16; `main_misc` Bench #4 (Table 13) with 2^20 masking values instead of 2^24; the Table 2 ablation without the naive protocol (`ABL_NAIVE=1` adds it back); at most 4 threads: 4 instead of 48 threads, and 1, 4 threads for Table 3.
 
 - Each run is one row of `metrics.csv`: online and offline time, sender randomness, per-phase times, online and setup communication (including the public keys of the randomized version), ciphertext sizes and, for the randomized version, the context parameters and key generation times (`scripts/parse_metrics.awk`).
 - `scripts/summarize.py <metrics.csv>` writes `summary.csv`: mean and sample std over the repetitions and the end-to-end latency `online + 8·comm/bandwidth + (messages/2)·RTT` for LAN (10 Gbps, 0.2 ms) and WAN (200 Mbps, 80 ms); `messages` is 4 for the decoupled protocols and 2 for the naive one.
@@ -125,13 +130,15 @@ main_ham <numItem> <dim> <thres> <mode> [numQuery]
 
 Modes:
 
-- `0`: FPMT, proposed implementation
-- `1`: FPMT, naive implementation
-- `2`: FPSI, proposed implementation
-- `3`: FPSI, naive implementation
-- `4`: FPMT, proposed implementation with randomized BFV
-- `5`: FPSI, proposed implementation with randomized BFV
-- `6`: FPMT, naive implementation with randomized BFV
+- `0`: FPMT, proposed implementation with randomized BFV
+- `1`: FPSI, proposed implementation with randomized BFV
+- `2`: FPMT, naive implementation with randomized BFV
+- `3`: FPMT, proposed implementation with sender privacy and randomized BFV
+- `4`: FPMT, proposed implementation (legacy: original BFV)
+- `5`: FPMT, naive implementation (legacy: original BFV)
+- `6`: FPSI, proposed implementation (legacy: original BFV)
+- `7`: FPSI, naive implementation (legacy: original BFV)
+- `8`: FPMT, proposed implementation with sender privacy (legacy: original BFV)
 
 `numQuery` is used by the FPSI modes. If omitted, the current executable defaults it to `1`.
 
@@ -139,9 +146,9 @@ Example invocations:
 
 ```bash
 ./build/main_ham 1048576 512 128 0
-./build/main_ham 65536 512 128 1
-./build/main_ham 1024 128 4 2 1024
-./build/main_ham 1024 512 128 4 3 1024
+./build/main_ham 1024 128 4 1 1024
+./build/main_ham 65536 512 128 2
+./build/main_ham 65536 256 79 3
 ```
 
 ### Cosine Similarity
@@ -152,12 +159,12 @@ main_cos <numItem> <dim> <q1> <q2> <thres> <mode> [numQuery]
 
 Modes:
 
-- `0`: cosine-similarity FPMT
-- `1`: cosine-similarity FPSI
-- `2`: cosine-similarity FPMT with sender privacy
-- `3`: cosine-similarity FPMT with randomized BFV
-- `4`: cosine-similarity FPSI with randomized BFV
-- `5`: cosine-similarity FPMT with sender privacy and randomized BFV
+- `0`: cosine-similarity FPMT with randomized BFV
+- `1`: cosine-similarity FPSI with randomized BFV
+- `2`: cosine-similarity FPMT with sender privacy and randomized BFV
+- `3`: cosine-similarity FPMT (legacy: original BFV)
+- `4`: cosine-similarity FPSI (legacy: original BFV)
+- `5`: cosine-similarity FPMT with sender privacy (legacy: original BFV)
 
 `numQuery` is used by FPSI mode and defaults to `1` if omitted.
 
@@ -173,7 +180,7 @@ The current cosine implementation provides plaintext-modulus presets for `q1` va
 
 ### Miscellaneous
 
-We provide `build/main_misc` to test additional benchmarks, including offline/preprocessing cost measurement. You can simply run this executable to see the results. `build/main_misc rand` prints, for every setting of the paper, the parameters (t, n, limbs, log Q, ciphertext size) and the key generation time of the contexts the randomized protocols build (`CTXROW` lines; the dcCtx rows include the rotation keys, the naive rows do not).
+We provide `build/main_misc` to test additional benchmarks, including offline/preprocessing cost measurement. You can simply run this executable to see the results; `build/main_misc <numItems>` runs Bench #4 (Table 13) with `<numItems>` masking values instead of 2^24. `build/main_misc rand` prints, for every setting of the paper, the parameters (t, n, limbs, log Q, ciphertext size) and the key generation time of the contexts the randomized protocols build (`CTXROW` lines; the dcCtx rows include the rotation keys, the naive rows do not).
 
 ### Quantization with Real-World Data
 
@@ -212,7 +219,7 @@ randbfv/          Randomized BFV on OpenFHE BFVRNS, the OpenFHE t | Q patch (`op
 hamming/          Hamming-distance FPMT/FPSI implementation
 cosine/           Cosine-similarity FPMT/FPSI implementation
 src/              Command-line entry points (`main_ham`, `main_cos`, `main_misc`)
-scripts/          Experiment script (`run_revision.sh`) and its result parsing (`parse_metrics.awk`, `summarize.py`)
+scripts/          Experiment scripts (`exp_full.sh`, `exp_reduced.sh`) and their result parsing (`parse_metrics.awk`, `summarize.py`)
 quant_real_data/  Provides some example codes for processing real-world data with the proposed quantization.
 ```
 

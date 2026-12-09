@@ -65,3 +65,43 @@ FHECTX initParamsE(
     ret.randbfvCtx = randbfvCtx;
     return ret;
 }
+
+FHECTX initParamsE(
+    uint64_t t,
+    uint32_t depth,
+    uint32_t dim,
+    bool rotKey
+) {
+    // OpenFHE's choice of (n, limbs) for this depth, with the parameters of initParams
+    CCParams<CryptoContextBFVRNS> params;
+    params.SetPlaintextModulus(t);
+    params.SetMultiplicativeDepth(depth);
+    params.SetKeySwitchTechnique(BV);
+    params.SetDigitSize(30);
+    params.SetScalingModSize(50);
+    CryptoContext<DCRTPoly> probe = GenCryptoContext(params);
+
+    ContextSpec spec;
+    spec.modulus = t;
+    spec.ringDim = probe->GetRingDimension();
+    spec.multDepth = depth;
+    spec.numPrimes = (uint32_t)probe->GetElementParams()->GetParams().size() - 1;   // limbs after q_0
+    spec.primeBits = 50;
+    spec.dim = dim;
+    spec.rotKeys = rotKey;
+
+    std::shared_ptr<RANDBFVCTX> randbfvCtx = std::make_shared<RANDBFVCTX>(makeRandBFVContext(spec));
+    printf("[randbfv depth %u] t=%llu n=%u q0=t*%llu limbs=%zu log2Q=%.2f keygen_ms=%.1f\n",
+           depth, (unsigned long long)t, randbfvCtx->ringDim, (unsigned long long)randbfvCtx->q0Cofactor,
+           randbfvCtx->moduli.size(), randbfvCtx->bp.logQ, randbfvCtx->keygenMs);
+
+    FHECTX ret;
+    ret.cc = randbfvCtx->cc;
+    ret.pk = randbfvCtx->pk;
+    ret.sk = randbfvCtx->sk;
+    ret.ringDim = randbfvCtx->ringDim;
+    ret.modulus = t;
+    ret.dim = dim;
+    ret.randbfvCtx = randbfvCtx;
+    return ret;
+}

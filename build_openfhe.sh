@@ -2,8 +2,9 @@
 #
 # HEXL-enabled OpenFHE with the randbfv t | Q patch.
 #
-# Run this from OUTSIDE openfhe-configurator. The script never writes into
-# your working directory and leaves no files inside the clone.
+# Run this from OUTSIDE openfhe-configurator. The script clones openfhe-configurator into
+# target-dir (default ./openfhe-configurator), stages, patches and builds OpenFHE inside that
+# clone (openfhe-staging/), and changes nothing else in your working directory.
 #
 #   ./build_openfhe.sh [target-dir]
 #
@@ -20,6 +21,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="${1:-./openfhe-configurator}"
 REPO="https://github.com/openfheorg/openfhe-configurator.git"
+# Pinned configurator commit; its scripts/vars.sh selects openfhe-development v1.5.0 and openfhe-hexl v1.5.0.0
+CONFIGURATOR_COMMIT="4fec1c4ac21aa4fd15d0ea015267b05ba028dbbd"
 BACKUP_DIR="$(mktemp -d)"          # backups live OUTSIDE the clone
 trap 'rm -rf "$BACKUP_DIR"' EXIT
 
@@ -47,7 +50,10 @@ elif [[ -e "$TARGET" ]]; then
 else
   say "Cloning openfhe-configurator into $TARGET"
   git clone "$REPO" "$TARGET"
+  git -C "$TARGET" checkout --quiet "$CONFIGURATOR_COMMIT"
 fi
+[[ "$(git -C "$TARGET" rev-parse HEAD)" == "$CONFIGURATOR_COMMIT" ]] \
+  || die "$TARGET is not at the pinned openfhe-configurator commit $CONFIGURATOR_COMMIT"
 
 TARGET="$(cd "$TARGET" && pwd)"    # absolutise
 HDR_REL="openfhe-staging/openfhe-development/src/pke/include/constants-defs.h"

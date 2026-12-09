@@ -41,5 +41,20 @@ std::vector<Ciphertext<DCRTPoly>> matMatMult(
     const std::vector<Ciphertext<DCRTPoly>> &query
 );
 
+// Slot layout of the distance ciphertexts [[a_x]]: numChunks chunks of ringDim slots. FPMT (numQuery = 0,
+// diagEncode): slot k of chunk c is item c * ringDim + k. FPSI (denseEncode): slot k of chunk c is item
+// c * h + (k mod h) against query k / h, h = ringDim / numQuery. valid(s) is false for padding slots.
+struct SlotLayout {
+    uint32_t ringDim;
+    uint32_t numItems;
+    uint32_t numQuery;
+    uint32_t h;
+    uint32_t numChunks;
+
+    SlotLayout(uint32_t ringDim, uint32_t numItems, uint32_t numQuery);
+    bool valid(uint64_t s) const;
+    uint64_t numSlots() const { return (uint64_t)numChunks * ringDim; }
+};
+
 
 #endif

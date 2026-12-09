@@ -1,5 +1,6 @@
 #include "core/common.h"
 #include "core/ctx.h"
+#include "core/ctx_e.h"
 #include "core/comm.h"
 #include "cosine/utils.h"
 #include "cosine/fpsi.h"
@@ -8,6 +9,8 @@
 
 #include <iostream>
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <string>
 
 // One row per randomized context: the parameters (Table 8) and the key generation time (Table 14)
@@ -32,7 +35,7 @@ static void _releaseKeys() {
 
 static void _benchRandContexts() {
     std::cout << "[Bench R] Randomized ([HMS25]) contexts: parameters and key generation time" << std::endl;
-    std::cout << "  (dcCtx with rotation keys 1..d-1, as the protocols generate them)" << std::endl;
+    std::cout << "  (dcCtx with rotation keys 1..d-1 for FPMT and none for FPSI, as the protocols generate them)" << std::endl;
     char label[64];
     {
         using namespace hamming;
@@ -89,11 +92,20 @@ int main(int argc, char* argv[]) {
         _benchRandContexts();
         return 0;
     }
+    // Bench #4 packs this many masking values (Table 13: 2^24)
+    uint32_t numItems = 1u << 24;
     if (argc > 1) {
-        std::cerr << "Usage: " << argv[0] << " [rand]\n"
-                  << "  (no argument): original benchmarks (Tables 8, 13, 14)\n"
-                  << "  rand         : randomized ([HMS25]) contexts, parameters and key generation (Tables 8, 14)" << std::endl;
-        return 1;
+        char *end = nullptr;
+        unsigned long long v = std::strtoull(argv[1], &end, 10);
+        if (argc > 2 || *end != '\0' || v == 0 || v > UINT32_MAX) {
+            std::cerr << "Usage: " << argv[0] << " [rand | <numItems>]\n"
+                      << "  (no argument): Bench #1-#3 with randomized ([HMS25]) contexts per depth (Tables 8, 14), Bench #4\n"
+                      << "                 with the randomized contexts and 2^24 masking values (Table 13)\n"
+                      << "  <numItems>   : the same with <numItems> masking values in Bench #4\n"
+                      << "  rand         : randomized ([HMS25]) contexts, parameters and key generation (Tables 8, 14)" << std::endl;
+            return 1;
+        }
+        numItems = (uint32_t)v;
     }
 
     // Benchmark #1 
@@ -101,11 +113,11 @@ int main(int argc, char* argv[]) {
         std::cout << "[Bench #1] Ciphertext Size" << std::endl;
         for (uint32_t i = 0; i < 9; i++) {
             // Setup ctxt
-            FHECTX ctx = initParams(65537, i, 512, false);
+            FHECTX ctx = initParamsE(65537, i, 512, false);
 
             // Dummy ctxt
             Plaintext _ptxt = ctx.cc->MakePackedPlaintext(
-                std::vector<int64_t>(42, ctx.ringDim)
+                std::vector<int64_t>(ctx.ringDim, 42)
             );
             Ciphertext<DCRTPoly> _ctxt = ctx.cc->Encrypt(ctx.sk, _ptxt);
             
@@ -122,11 +134,11 @@ int main(int argc, char* argv[]) {
             // Setup ctxt
             uint64_t modulus = cosine::pickModulus(i);
 
-            FHECTX ctx = initParams(modulus, 0, 512, false);
+            FHECTX ctx = initParamsE(modulus, 0, 512, false);
 
             // Dummy ctxt
             Plaintext _ptxt = ctx.cc->MakePackedPlaintext(
-                std::vector<int64_t>(42, ctx.ringDim)
+                std::vector<int64_t>(ctx.ringDim, 42)
             );
             Ciphertext<DCRTPoly> _ctxt = ctx.cc->Encrypt(ctx.sk, _ptxt);
             
@@ -143,7 +155,7 @@ int main(int argc, char* argv[]) {
 
         // With rotation
         t0 = clk::now();
-        FHECTX ctx = initParams(65537, 0, 512, true);
+        FHECTX ctx = initParamsE(65537, 0, 512, true);
         t1 = clk::now(); elapsed = ms(t0, t1);
 
         std::cout << "[Depth 0; Rot: true] " << elapsed << "ms" << std::endl;
@@ -152,7 +164,7 @@ int main(int argc, char* argv[]) {
         for (uint32_t i = 0; i < 8; i++) {
             // Without rotation
             t0 = clk::now();
-            FHECTX ctx = initParams(65537, i, 512, false);
+            FHECTX ctx = initParamsE(65537, i, 512, false);
             t1 = clk::now(); elapsed = ms(t0, t1);
             std::cout << "[Depth " << i << "; Rot: false] " << elapsed << "ms" << std::endl;
         }
@@ -160,16 +172,16 @@ int main(int argc, char* argv[]) {
     
     // Benchmark #4
     {
-        std::cout << "[Bench #4] Precomputation Time" << std::endl;
+        // the randomized ([HMS25]) contexts the FPMT protocols use (makeContextE)
+        std::cout << "[Bench #4] Precomputation Time (numItems = " << numItems << ")" << std::endl;
         // Case 1: Hamming Distance
         clk::time_point t0, t1;
         double tSetup, tFetch;
-        uint32_t numItems = 1<<24;
 
         // tau = 79
         {
             using namespace hamming;
-            DFPSICTX psictx = makeContext(65537, 256, 79);
+            DFPSICTX psictx = makeContextE(65537, 256, 79, dcCtxBoundPMT);
             // Setup
             t0 = clk::now();
             auto table = makeLkupCompTable(
@@ -180,7 +192,7 @@ int main(int argc, char* argv[]) {
             // Fetch
             t0 = clk::now();
             auto fetched = fetchCompCircuits(
-                psictx.dcCtx, psictx.tcCtx, table, numItems
+                psictx.dcCtx, psictx.tcCtx, table, numItems, 0, true
             );
             t1 = clk::now(); tFetch = ms(t0, t1);            
             std::cout << "[Hamming; tau=79] " 
@@ -192,7 +204,7 @@ int main(int argc, char* argv[]) {
         // tau = 86
         {
             using namespace hamming;
-            DFPSICTX psictx = makeContext(65537, 256, 86);
+            DFPSICTX psictx = makeContextE(65537, 256, 86, dcCtxBoundPMT);
             // Setup
             t0 = clk::now();
             auto table = makeLkupCompTable(
@@ -203,7 +215,7 @@ int main(int argc, char* argv[]) {
             // Fetch
             t0 = clk::now();
             auto fetched = fetchCompCircuits(
-                psictx.dcCtx, psictx.tcCtx, table, numItems
+                psictx.dcCtx, psictx.tcCtx, table, numItems, 0, true
             );
             t1 = clk::now(); tFetch = ms(t0, t1);            
             std::cout << "[Hamming; tau=86] " 
@@ -216,7 +228,7 @@ int main(int argc, char* argv[]) {
         // case 2: Cosine Similarity
         {
             using namespace cosine;
-            DFPSICTX psictx = makeContext(512, 11, 5, 0.3);
+            DFPSICTX psictx = makeContextE(512, 11, 5, 0.3, dcCtxBoundPMT);
             // Setup
             t0 = clk::now();
             auto table = makeLkupCompTable(
@@ -238,7 +250,7 @@ int main(int argc, char* argv[]) {
 
         {
             using namespace cosine;
-            DFPSICTX psictx = makeContext(512, 11, 8, 0.3);
+            DFPSICTX psictx = makeContextE(512, 11, 8, 0.3, dcCtxBoundPMT);
             // Setup
             t0 = clk::now();
             auto table = makeLkupCompTable(

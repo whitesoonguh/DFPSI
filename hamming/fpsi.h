@@ -23,10 +23,12 @@ struct DFPSICTX {
     uint32_t thres;
 };
 
-// Setup CTX
+// Setup CTX with OpenFHE's parameters for the multiplicative depth only (main_misc, Tables 8, 13).
+// These contexts are too small for the deterministic circuits (decryption fails after the rotations of
+// matVecMult and after the OPE); the protocols use the overload below.
 inline DFPSICTX makeContext(
     uint32_t modulus,
-    uint32_t dim, 
+    uint32_t dim,
     uint32_t thres
 ) {
     // Note: totalDgree = thres
@@ -41,36 +43,84 @@ inline DFPSICTX makeContext(
     return DFPSICTX {
         dcCtx, tcCtx, std::move(nttCtx), thres, dim, thres
     };
-} 
+}
 
-
-// Setup CTX for randomized BFV ([HMS25]), sized by the error bounds of the circuits
-// (dcCtxBound = dcCtxBoundPMT for FPMT, dcCtxBoundPSI for FPSI)
-inline DFPSICTX makeContextE(
+// Setup CTX for the deterministic (original) protocols, sized by the worst-case error bounds of the
+// circuits with the parameter search of initParamsE (dcCtxBound = dcCtxBoundPMTDet for FPMT,
+// dcCtxBoundPSIDet for FPSI). spNumItems > 0: sender-privacy variant with N = spNumItems, whose
+// comparison polynomials interpolate dim + 1 points (Section 6.1), so totalDegree = dim
+inline DFPSICTX makeContext(
     uint32_t modulus,
-    uint32_t dim, 
+    uint32_t dim,
     uint32_t thres,
-    DcCtxBounds (*dcCtxBound)(const BoundParams &, uint32_t)
+    DcCtxBounds (*dcCtxBound)(const BoundParams &, uint32_t),
+    uint32_t spNumItems = 0
 ) {
-    // Note: totalDgree = thres
-    uint32_t reqDepth = lkupReqDepth(thres);
+    uint32_t totalDegree = spNumItems ? dim : thres;
+    uint32_t reqDepth = lkupReqDepth(totalDegree);
 
     auto dcOut = [dim, dcCtxBound](const BoundParams &bp) {
         return dcCtxBound(bp, dim).Bout;
     };
-    auto tcOut = [thres](const BoundParams &bp) {
-        return tcCtxBound(bp, thres).Bout;
+    // rotation keys only for FPMT (matVecMult); FPSI (matMatMult) uses none
+    bool rotKeys = dcCtxBound != dcCtxBoundPSIDet;
+    FHECTX dcCtx = initParamsE(modulus, 0, dim, rotKeys, dcOut, "dcCtx (det)");
+
+    uint32_t dcN = dcCtx.ringDim;
+    uint64_t numChunksDc = spNumItems ? ((uint64_t)spNumItems + dcN - 1) / dcN : 0;
+    auto tcOut = [totalDegree, numChunksDc, dcN](const BoundParams &bp) {
+        if (numChunksDc == 0) { return tcCtxBoundDet(bp, totalDegree).Bout; }
+        uint32_t numChunksTc = (uint32_t)((numChunksDc * dcN + bp.ringDim - 1) / bp.ringDim);
+        return tcCtxBoundSPDet(bp, totalDegree, numChunksTc).Bout;
     };
-    FHECTX dcCtx = initParamsE(modulus, 0, dim, true, dcOut, "dcCtx");
-    FHECTX tcCtx = initParamsE(modulus, reqDepth, dim, false, tcOut, "tcCtx");
+    FHECTX tcCtx = initParamsE(modulus, reqDepth, dim, false, tcOut, spNumItems ? "tcCtx (det, SP)" : "tcCtx (det)");
 
     uint32_t n = tcCtx.ringDim << 1;
     NTTCTX nttCtx = NTTCTX(modulus, n);
 
     return DFPSICTX {
-        dcCtx, tcCtx, std::move(nttCtx), thres, dim, thres
+        dcCtx, tcCtx, std::move(nttCtx), totalDegree, dim, thres
     };
-} 
+}
+
+
+// Setup CTX for randomized BFV ([HMS25]), sized by the error bounds of the circuits
+// (dcCtxBound = dcCtxBoundPMT for FPMT, dcCtxBoundPSI for FPSI)
+// spNumItems > 0 sizes tcCtx for the sender-privacy variant with N = spNumItems (as cosine::makeContextE)
+inline DFPSICTX makeContextE(
+    uint32_t modulus,
+    uint32_t dim,
+    uint32_t thres,
+    DcCtxBounds (*dcCtxBound)(const BoundParams &, uint32_t),
+    uint32_t spNumItems = 0
+) {
+    // Note: totalDgree = thres (dim for sender privacy)
+    uint32_t totalDegree = spNumItems ? dim : thres;
+    uint32_t reqDepth = lkupReqDepth(totalDegree);
+
+    auto dcOut = [dim, dcCtxBound](const BoundParams &bp) {
+        return dcCtxBound(bp, dim).Bout;
+    };
+    // rotation keys only for FPMT (matVecMult / distCompPMT_E); FPSI (distCompPSI_E) uses none
+    bool rotKeys = dcCtxBound != dcCtxBoundPSI;
+    FHECTX dcCtx = initParamsE(modulus, 0, dim, rotKeys, dcOut, "dcCtx");
+
+    uint32_t dcN = dcCtx.ringDim;
+    uint64_t numChunksDc = spNumItems ? ((uint64_t)spNumItems + dcN - 1) / dcN : 0;
+    auto tcOut = [totalDegree, numChunksDc, dcN](const BoundParams &bp) {
+        if (numChunksDc == 0) { return tcCtxBound(bp, totalDegree).Bout; }
+        uint32_t numChunksTc = (uint32_t)((numChunksDc * dcN + bp.ringDim - 1) / bp.ringDim);
+        return tcCtxBoundSP(bp, totalDegree, numChunksTc).Bout;
+    };
+    FHECTX tcCtx = initParamsE(modulus, reqDepth, dim, false, tcOut, spNumItems ? "tcCtx (SP)" : "tcCtx");
+
+    uint32_t n = tcCtx.ringDim << 1;
+    NTTCTX nttCtx = NTTCTX(modulus, n);
+
+    return DFPSICTX {
+        dcCtx, tcCtx, std::move(nttCtx), totalDegree, dim, thres
+    };
+}
 
 
 // Receiver's Behavior
@@ -110,8 +160,15 @@ std::vector<int64_t> recvOPERetrieve(
     const std::vector<Ciphertext<DCRTPoly>> &thress
 );
 
-// Sender's Behavior
+// Sender's Behavior (numQuery = 0: FPMT; numQuery > 0: FPSI with numItems sender items)
 PreComputed sendPrecompCircuit (
+    DFPSICTX &psictx,
+    uint32_t numItems,
+    uint32_t numQuery = 0
+);
+
+// Sender privacy: the table of makeLkupCompTableSP
+PreComputed sendPrecompCircuitSP (
     DFPSICTX &psictx,
     uint32_t numItems
 );
@@ -131,7 +188,8 @@ std::vector<DenseChunk> sendPreparePSIDB(
 PreComputedE sendPrecompPMTE(
     DFPSICTX &psictx,
     const PreComputed &preComp,
-    const std::vector<PayloadCoeffs> &dbCoeffs
+    const std::vector<PayloadCoeffs> &dbCoeffs,
+    bool withTcRand = true      // false on the sender-privacy path, which does not use tcRand
 );
 
 PreComputedE sendPrecompPSIE(
@@ -160,6 +218,13 @@ std::vector<Ciphertext<DCRTPoly>> sendOPEComp(
     std::vector<std::vector<Plaintext>> &coeffs
 );
 
+// Sender privacy (FPMT, Section 5.3): sum of the OPE outputs, rotate-and-add, times a random r
+Ciphertext<DCRTPoly> sendOPECompSPFPMT(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    std::vector<std::vector<Plaintext>> &coeffs
+);
+
 // Randomized ([HMS25]) versions of the three functions above: PMultE / MultE gates with the
 // sender's offline randomness preCompE, and Rand(pk) added to every returned ciphertext
 std::vector<Ciphertext<DCRTPoly>> sendPMTDistCompE(
@@ -180,6 +245,14 @@ std::vector<Ciphertext<DCRTPoly>> sendOPECompE(
     DFPSICTX &ctx,
     std::vector<OPESeed> &seeds,
     const PreComputedE &preCompE,
+    std::vector<std::vector<Plaintext>> &coeffs
+);
+
+Ciphertext<DCRTPoly> sendOPECompSPFPMTE(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    const PreComputedE &preCompE,
+    const PreComputedSPE &preCompSPE,
     std::vector<std::vector<Plaintext>> &coeffs
 );
 

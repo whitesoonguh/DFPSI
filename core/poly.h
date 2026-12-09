@@ -22,7 +22,26 @@ static inline int64_t downToSint(uint64_t x, uint64_t prime) {
     return r > half ? r - (int64_t)prime : r;
 }
 
-// modAdd in a lifted form 
+// c * s mod prime in the downToSint range, for c in the downToSint range (|c| < prime) and s in [0, prime)
+// (a) any odd prime < 2^32: one division
+static inline int64_t mulModSintGeneric(int64_t c, uint64_t s, uint64_t prime) {
+    uint64_t a = (uint64_t)(c < 0 ? c + (int64_t)prime : c);
+    int64_t m = (int64_t)(a * s % prime);
+    return m > (int64_t)(prime >> 1) ? m - (int64_t)prime : m;
+}
+
+// (b) prime = 65537 = 2^16 + 1, no division: x = hi * 2^16 + lo = lo - hi (mod 65537)
+static inline int64_t mulModSint65537(int64_t c, uint64_t s) {
+    int64_t x = c * (int64_t)s;                     // |x| <= 2^31
+    int64_t r = (x & 0xFFFF) - (x >> 16);           // [-32768, 98303]
+    return r > 32768 ? r - 65537 : r;               // [-32768, 32768]
+}
+
+static inline int64_t mulModSint(int64_t c, uint64_t s, uint64_t prime) {
+    return prime == 65537 ? mulModSint65537(c, s) : mulModSintGeneric(c, s, prime);
+}
+
+// modAdd in a lifted form
 static inline uint64_t modAdd(uint64_t a, uint64_t b, uint64_t prime) {
     int64_t p = (int64_t)prime;
     int64_t ret = a + b;

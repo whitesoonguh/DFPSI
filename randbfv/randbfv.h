@@ -21,9 +21,10 @@
 // Parameters
 
 // Statistical target 2^-80 over at most 2^18 Gaussian vectors:
-// tail 2n e^{-pi (K - 1/2)^2} <= 2^-99.3 at n = 8192, smoothing eps = 2^-99
+// tail 2n e^{-pi (K - 1/2)^2} <= 2^-logInvEps ([HMS25] Lemma 6), smoothing eps = 2^-logInvEps.
+// K = 5.5 meets it up to n = 8192 (2^-99.3); boundParams raises K for larger n
 struct NoiseConst {
-    double K = 5.5;             // tail constant
+    double K = 5.5;             // tail constant (smallest value; see boundParams)
     double logInvEps = 99.0;    // eps = 2^-logInvEps
 };
 

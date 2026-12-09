@@ -1,4 +1,5 @@
 #include "matmul.h"
+#include <stdexcept>
 
 // Matrix-Vector Product
 std::vector<DiagChunk> diagEncode(
@@ -8,6 +9,9 @@ std::vector<DiagChunk> diagEncode(
     // Each Chunk contains d ciphertexts (thus encoding N vectors)
     uint32_t ringDim = ctx.ringDim;
     uint32_t dim = ctx.dim;
+    if (dim == 0 || (ringDim / 2) % dim != 0) {
+        throw std::invalid_argument("diagEncode: dim must divide ringDim / 2");
+    }
 
     // Assume that the data layout: data-major
     uint32_t numItems = data.size();
@@ -125,6 +129,9 @@ std::vector<DenseChunk> denseEncode(
     uint32_t numItems = data.size();
 
     // Here, we pack ringDim / numQuery vectors
+    if (numQuery == 0) {
+        throw std::invalid_argument("denseEncode: numQuery must be positive");
+    }
     uint32_t howMuchPacked = ringDim / numQuery;
     uint32_t numChunks = (numItems  + howMuchPacked - 1) / howMuchPacked;
 
@@ -184,3 +191,19 @@ std::vector<Ciphertext<DCRTPoly>> matMatMult(
     return ret;
 }
  
+
+
+SlotLayout::SlotLayout(uint32_t ringDim, uint32_t numItems, uint32_t numQuery)
+    : ringDim(ringDim), numItems(numItems), numQuery(numQuery) {
+    if (numQuery > ringDim) {
+        throw std::runtime_error("SlotLayout: numQuery exceeds the ring dimension");
+    }
+    h = numQuery ? ringDim / numQuery : ringDim;
+    numChunks = (numItems + h - 1) / h;
+}
+
+bool SlotLayout::valid(uint64_t s) const {
+    uint64_t c = s / ringDim, k = s % ringDim;
+    if (!numQuery) { return s < numItems; }
+    return k < (uint64_t)numQuery * h && c * h + k % h < numItems;
+}

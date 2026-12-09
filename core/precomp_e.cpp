@@ -53,8 +53,8 @@ std::vector<LiftedChunk> sampleChunkErrors(
     return ret;
 }
 
-// mu_hat <- D_{mu + tZ^n, sigma} depends on the sender's items, so it is sampled online (per query),
-// parallelized over each chunk's plaintexts (chunks run one after another)
+// mu_hat <- D_{mu + tZ^n, sigma} depends on the sender's items only, so it is sampled before the query
+// (offline, fresh per query), parallelized over each chunk's plaintexts (chunks run one after another)
 void liftChunkPayloads(
     FHECTX &ctx,
     const std::vector<PayloadCoeffs> &coeffs,
@@ -152,13 +152,14 @@ PreComputedE precompE(
     uint32_t totalDegree,
     const std::vector<std::vector<Plaintext>> &compPolys,
     size_t numShares,
-    std::vector<LiftedChunk> dcLiftings
+    std::vector<LiftedChunk> dcLiftings,
+    bool withTcRand
 ) {
     PreComputedE ret;
     ret.dcLiftings = std::move(dcLiftings);
     ret.tcLiftings = liftOPE(tc, compPolys, totalDegree);
     ret.dcRand = sampleRands(dc, numShares);
-    ret.tcRand = sampleRands(tc, compPolys.size());
+    if (withTcRand) { ret.tcRand = sampleRands(tc, compPolys.size()); }
     return ret;
 }
 
@@ -183,7 +184,7 @@ PreComputedSPE precompSPE(
     // random scalar r in Z_t (as in the original sendOPECompSPFPMT)
     int64_t half = (int64_t)(tc.modulus / 2);
     std::uniform_int_distribution<int64_t> U(-half, half);
-    ret.r = U(PseudoRandomNumberGenerator::GetPRNG());
+    do { ret.r = U(PseudoRandomNumberGenerator::GetPRNG()); } while (ret.r == 0);   // r != 0
 
     // r * every coefficient plaintext, slot-wise mod t (centred, as the original encodes r)
     int64_t t = (int64_t)tc.modulus;

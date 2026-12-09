@@ -269,7 +269,8 @@ std::vector<int64_t> constructZeroPolySmall(
     for (uint32_t i = 0; i < n; i++) {
         uint64_t a = modNeg(xs[i], prime);
 
-        for (uint32_t j = i; j > 0; j--) {
+        // ret has degree i here; j = i + 1 sets the new leading coefficient (ret[i + 1] = ret[i])
+        for (uint32_t j = i + 1; j > 0; j--) {
             ret[j] = (ret[j-1] + a * ret[j]) % prime;
         }
         ret[0] = (a * ret[0]) % prime;

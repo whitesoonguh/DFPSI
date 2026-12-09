@@ -51,4 +51,35 @@ TcCtxBoundsSP tcCtxBoundSP(
     uint32_t numChunks
 );
 
+// Deterministic (original) circuits, sized with the same parameter search: worst-case bounds.
+// PMult of a packed plaintext (coefficients in (-t/2, t/2]) on an error bounded by B: n * t/2 * B
+double boundPMultDet(
+    const BoundParams &bp,
+    double B
+);
+
+// dcCtx: as dcCtxBoundPMT / dcCtxBoundPSI with dim PMult instead of PMultE
+DcCtxBounds dcCtxBoundPMTDet(
+    const BoundParams &bp,
+    uint32_t dim
+);
+
+DcCtxBounds dcCtxBoundPSIDet(
+    const BoundParams &bp,
+    uint32_t dim
+);
+
+// tcCtx: OPE of degree totalDegree (powers as tcCtxBound; PMult for the coefficients, Mult for the giant steps)
+TcCtxBounds tcCtxBoundDet(
+    const BoundParams &bp,
+    uint32_t totalDegree
+);
+
+// Sender privacy: sum of numChunks OPE outputs, log2(n) rotate-and-add, then times the random r
+TcCtxBoundsSP tcCtxBoundSPDet(
+    const BoundParams &bp,
+    uint32_t totalDegree,
+    uint32_t numChunks
+);
+
 #endif

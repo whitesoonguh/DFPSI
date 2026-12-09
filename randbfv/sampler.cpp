@@ -55,8 +55,6 @@ int64_t _searchSortedLast(
 
 // CDTSampler
 CDTSampler::CDTSampler(double center, double sigma) {
-    cInt = (int64_t)std::floor(center);
-    double cFrac = center - (double)cInt;
     tailLow = _roundInt64(center - CDT_TAILCUT * sigma);
     int64_t tailHigh = _roundInt64(center + CDT_TAILCUT * sigma);
 
@@ -64,14 +62,14 @@ CDTSampler::CDTSampler(double center, double sigma) {
     double cdf = 0.0;
     for (int64_t i = 0; i <= tailHigh - tailLow; i++) {
         double xf = (double)(i + tailLow);
-        double rho = std::exp(-M_PI * (xf - cFrac) * (xf - cFrac) / (sigma * sigma)) / sigma;
+        double rho = std::exp(-M_PI * (xf - center) * (xf - center) / (sigma * sigma)) / sigma;
         cdf += rho;
         table[i] = cdf >= 1 ? UINT64_MAX : (uint64_t)std::nearbyint(cdf * CDT_NORM);
     }
 }
 
 int64_t CDTSampler::sample() const {
-    return _searchSortedLast(table, _randWord()) + cInt + tailLow;
+    return _searchSortedLast(table, _randWord()) + tailLow;
 }
 
 

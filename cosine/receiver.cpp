@@ -1,4 +1,5 @@
 #include "cosine/fpsi.h"
+#include <stdexcept>
 
 namespace cosine {
 
@@ -28,6 +29,9 @@ std::vector<Ciphertext<DCRTPoly>> recvPSIQuery(
 ) {
     FHECTX &dcctx = psictx.dcCtx;
     uint32_t numQuery = query.size();
+    if (numQuery == 0) {
+        throw std::invalid_argument("FPSI query: numQuery must be positive");
+    }
     uint32_t dim = query[0].size();
     uint32_t numRep = dcctx.ringDim / numQuery;     // howMuchPacked
 

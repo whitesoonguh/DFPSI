@@ -97,7 +97,7 @@ int main() {
         double e = log2Error(ctx, c);
         printf("  %-26s mismatches %4zu/%u   log2 max|Err| = %6.2f   log2 bound = %6.2f\n", name, bad, ctx.ringDim, e,
                bound > 0 ? std::log2(bound) : NAN);
-        if (bad) { fails++; }
+        if (bad || (bound > 0 && e > std::log2(bound))) { fails++; }   // wrong slots or error above its bound
     };
 
     printf("== deterministic BFV on t | Q (patched OpenFHE)\n");

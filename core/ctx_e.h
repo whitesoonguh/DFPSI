@@ -18,4 +18,13 @@ FHECTX initParamsE(
     const char *label
 );
 
+// Randomized-BFV counterpart of initParams for a given depth: the ring dimension and the number of
+// 50-bit limbs OpenFHE selects for that depth (as initParams), with the first limb q_0 = t * p
+FHECTX initParamsE(
+    uint64_t t,                 // ptxt modulus
+    uint32_t depth,             // supported depth
+    uint32_t dim,               // dim; need for rotation key
+    bool rotKey                 // do we need rotation keys?
+);
+
 #endif

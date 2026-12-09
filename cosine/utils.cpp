@@ -62,76 +62,82 @@ std::vector<std::vector<double>> genRandomUnitVectorData(
 
 // Preprocessing 
 
-// Table Range: [-2^q2-1, 2^q2-1] (we will use the "centered" representation)
+// Comparison polynomials of Eq. (1) on the quantized domain (Section 6.2): with M = 2^(q2-1), the receiver
+// holds X = Qt(a) and the sender B = Qt(b) in [-M, M] (Qt = quant(., q2)), and a + b mod 2 in (tau, 1] becomes
+// wrap(X + B) in (Qt(tau), M] with wrap into (-M, M] modulo 2M. Row i of the table is B = i (i <= M) or
+// i - (2M + 1) (the index fetchCompCircuits takes, liftToUint(B, 2M + 1)); the polynomial interpolates
+// the indicator on X = -M .. M as elements of Z_65537, where the receiver evaluates it.
 std::vector<std::vector<int64_t>> makeLkupCompTable(
     NTTCTX &ctx,
     uint32_t dim,
     uint32_t q2,
     double thres
 ) {
-    uint32_t powQ2 = (1<<(q2-1)); // for centering
-    uint32_t twoPowQ2 = (1<<q2) + 1; // for lifting
+    (void)dim;
+    int64_t M = (int64_t)1 << (q2 - 1);
+    uint32_t numPts = (uint32_t)(2 * M + 1);
+    int64_t T = quant(thres, q2);
 
-    std::vector<std::vector<int64_t>> ret(twoPowQ2);
-    uint32_t quantThres = liftToUint(quant(thres, q2), twoPowQ2);
-
-    // Make Lagrange Basis
-    // It is compatible with lifted [0, 2^q2 + 1] representation 
-    std::vector<int64_t> xs(twoPowQ2);
-    for (uint32_t i = 0; i < twoPowQ2; i++) {
-        xs[i] = i;
+    std::vector<int64_t> xs(numPts);
+    for (uint32_t k = 0; k < numPts; k++) {
+        xs[k] = (int64_t)liftToUint((int64_t)k - M, ctx.prime);
     }
     LagBasis basis = makeLagBasis(ctx, xs);
 
-    // "i" represents the offset in a lifted form
-    for (uint32_t i = 0; i < twoPowQ2; i++) {
-        std::vector<int64_t> _tmp(twoPowQ2, 0);
-
-        uint32_t offset = modAdd(i, quantThres, twoPowQ2);
-
-        for (uint32_t j = 0; j < powQ2 - quantThres; j++) {
-            uint32_t idx = modAdd(offset, j, twoPowQ2); 
-            _tmp[idx] = 1;
+    std::vector<std::vector<int64_t>> ret(numPts);
+    for (uint32_t i = 0; i < numPts; i++) {
+        int64_t B = (int64_t)i <= M ? (int64_t)i : (int64_t)i - (int64_t)numPts;
+        std::vector<int64_t> ys(numPts, 0);
+        for (uint32_t k = 0; k < numPts; k++) {
+            int64_t S = ((int64_t)k - M) + B;
+            while (S > M) { S -= 2 * M; }
+            while (S <= -M) { S += 2 * M; }
+            ys[k] = S > T ? 1 : 0;
         }
-        // Do Lagrange Interpolation
-        ret[i] = lagrangeInterp(ctx, basis, _tmp);
+        ret[i] = lagrangeInterp(ctx, basis, ys);
     }
     return ret;
 }
 
+// numItems sender items in the slot layout of SlotLayout(dcCtx.ringDim, numItems, numQuery): every valid slot
+// gets its own share r and the table entry of r; padding slots get share 0 and the zero polynomial
 PreComputed fetchCompCircuits(
     FHECTX &dcCtx,
     FHECTX &tcCtx,
     std::vector<std::vector<int64_t>> &lkupTable,
     uint32_t numItems,
-    uint32_t q2
+    uint32_t q2,
+    uint32_t numQuery
 ) {
     uint32_t prime = dcCtx.modulus;  
     uint32_t numCoeffs = lkupTable[0].size();
     uint32_t twoPowQ2 = (1<<q2) + 1;
+    uint32_t dcRingDim = dcCtx.ringDim;
+    SlotLayout layout(dcRingDim, numItems, numQuery);
+    uint64_t numSlots = layout.numSlots();
 
     // Sample them first
-    std::vector<int64_t> rAll(numItems);
-    std::vector<int64_t> idxAll(numItems);
+    std::vector<int64_t> rAll(numSlots, 0);
+    std::vector<int64_t> idxAll(numSlots, -1);
 
     #pragma omp parallel for
-    for (uint32_t i = 0; i < numItems; i++) {
+    for (uint64_t s = 0; s < numSlots; s++) {
+        if (!layout.valid(s)) { continue; }
         std::uniform_int_distribution<int64_t> dist(
             -(int64_t)(prime/2), (int64_t)(prime/2)
-        );        
+        );
         int64_t r = dist(PseudoRandomNumberGenerator::GetPRNG());            
-        rAll[i] = r;
+        rAll[s] = r;
         
         // TODO: Convert this one to lkup table
         double pullBackR = (double)r / (prime >> 1);
         int64_t idxR = quant(pullBackR, q2);
 
-        idxAll[i] = (uint32_t) liftToUint(idxR, twoPowQ2);
+        idxAll[s] = (int64_t) liftToUint(idxR, twoPowQ2);
     }
 
     // Handle Shares
-    uint32_t dcRingDim = dcCtx.ringDim;
-    uint32_t numChunksDc = (numItems + dcRingDim - 1) / dcRingDim;
+    uint32_t numChunksDc = layout.numChunks;
     std::vector<Plaintext> shares(numChunksDc);
 
     // Warm up the ctx
@@ -142,10 +148,8 @@ PreComputed fetchCompCircuits(
 
     #pragma omp parallel for
     for (uint32_t i = 0; i < numChunksDc; i++) {
-        uint32_t lo = i * dcRingDim;
-        uint32_t hi = std::min(lo + dcRingDim, numItems);
-        std::vector<int64_t> _tmp(rAll.begin() + lo, rAll.begin() + hi);
-        _tmp.resize(dcRingDim, 0);
+        uint64_t lo = (uint64_t)i * dcRingDim;
+        std::vector<int64_t> _tmp(rAll.begin() + lo, rAll.begin() + lo + dcRingDim);
         shares[i] = dcCtx.cc->MakePackedPlaintext(_tmp);
     }
 
@@ -153,7 +157,7 @@ PreComputed fetchCompCircuits(
     uint32_t tcRingDim = tcCtx.ringDim;
     // The receiver repacks all numChunksDc * dcRingDim slots of [[a_x]] into tcCtx chunks
     // (recvOPEPrepare), so the coefficient chunks must cover the same number of slots.
-    uint32_t numChunksTc = (numChunksDc * dcRingDim + tcRingDim - 1) / tcRingDim;
+    uint32_t numChunksTc = (numSlots + tcRingDim - 1) / tcRingDim;
     std::vector<std::vector<Plaintext>> compPolys(
         numChunksTc, std::vector<Plaintext>(numCoeffs)
     );
@@ -166,14 +170,12 @@ PreComputed fetchCompCircuits(
 
     #pragma omp parallel for
     for (uint32_t i = 0; i < numChunksTc; i++) {
-        uint32_t lo = i * tcRingDim;
-        uint32_t hi = std::min(lo + tcRingDim, numItems);
-        uint32_t len = hi > lo ? hi - lo : 0;   // padding chunks get zero polynomials
-
+        uint64_t lo = (uint64_t)i * tcRingDim;
         for (uint32_t j = 0; j < numCoeffs; j++ ) {
             std::vector<int64_t> _tmpelt(tcRingDim, 0);
-            for (uint32_t k = 0; k < len; k++) { 
-                _tmpelt[k] = lkupTable[idxAll[lo + k]][j];
+            for (uint32_t k = 0; k < tcRingDim && lo + k < numSlots; k++) {
+                int64_t idx = idxAll[lo + k];
+                if (idx >= 0) { _tmpelt[k] = lkupTable[idx][j]; }   // padding slot: zero polynomial
             }
             compPolys[i][j] = tcCtx.cc->MakePackedPlaintext(_tmpelt);
         }

@@ -70,12 +70,14 @@ std::vector<std::vector<int64_t>> makeLkupCompTable(
     double thres
 );
 
+// numQuery = 0: FPMT slot layout; numQuery > 0: FPSI (denseEncode) layout of numItems sender items
 PreComputed fetchCompCircuits(
     FHECTX &dcCtx,
     FHECTX &tcCtx,
     std::vector<std::vector<int64_t>> &lkupTable,
     uint32_t numItems,
-    uint32_t q2
+    uint32_t q2,
+    uint32_t numQuery = 0
 );
 
 uint64_t pickModulus(uint32_t q1);

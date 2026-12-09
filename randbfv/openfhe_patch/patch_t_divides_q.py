@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Patch openfhe-development v1.5.1 so that BFVRNS works when the plaintext modulus t
+Patch openfhe-development v1.5.0 so that BFVRNS works when the plaintext modulus t
 divides the ciphertext modulus Q (simct-style limbs, e.g. q_0 = t^k).
 
 Changes (each anchor must match exactly once, otherwise the script aborts):

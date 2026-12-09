@@ -29,8 +29,8 @@ std::vector<PayloadCoeffs> payloadCoeffs(
     const std::vector<DenseChunk> &chunks
 );
 
-// Fresh per query. Offline: the e~ of every chunk (input independent); online: mu_hat of the payload
-// (depends on the sender's items)
+// Fresh per query, independent of the receiver's input (offline): the e~ of every chunk here, and mu_hat
+// of the payload (depends on the sender's items) in liftChunkPayloads
 std::vector<LiftedChunk> sampleChunkErrors(
     FHECTX &ctx,
     const std::vector<PayloadCoeffs> &coeffs,
@@ -86,7 +86,8 @@ PreComputedE precompE(
     uint32_t totalDegree,
     const std::vector<std::vector<Plaintext>> &compPolys,
     size_t numShares,
-    std::vector<LiftedChunk> dcLiftings
+    std::vector<LiftedChunk> dcLiftings,
+    bool withTcRand = true      // false on the sender-privacy path, which does not use tcRand
 );
 
 // Cosine sender privacy: r is multiplied into the comparison polynomials,

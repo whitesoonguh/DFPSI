@@ -16,7 +16,6 @@
 struct CDTSampler {
     std::vector<uint64_t> table;
     int64_t tailLow;
-    int64_t cInt;
 
     CDTSampler(double center, double sigma);
     int64_t sample() const;

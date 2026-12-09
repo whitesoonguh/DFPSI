@@ -66,11 +66,12 @@ inline DFPSICTX makeContextE(
     auto dcOut = [dim, dcCtxBound](const BoundParams &bp) {
         return dcCtxBound(bp, dim).Bout;
     };
+    // rotation keys only for FPMT; FPSI uses none
     FHECTX dcCtx;
     bool found = false;
     for (uint64_t t : {modulus, nextModulusForRing(modulus, 16384), nextModulusForRing(modulus, 32768)}) {
         try {
-            dcCtx = initParamsE(t, 0, dim, true, dcOut, "dcCtx");
+            dcCtx = initParamsE(t, 0, dim, dcCtxBound != dcCtxBoundPSI, dcOut, "dcCtx");
             found = true;
             break;
         }
@@ -91,6 +92,60 @@ inline DFPSICTX makeContextE(
         return tcCtxBoundSP(bp, totalDegree, numChunksTc).Bout;
     };
     FHECTX tcCtx = initParamsE(65537, reqDepth, dim, false, tcOut, spNumItems ? "tcCtx (SP)" : "tcCtx");
+
+    uint32_t n = tcCtx.ringDim << 1;
+    NTTCTX nttCtx = NTTCTX(65537, n);
+
+    return DFPSICTX {
+        dcCtx, tcCtx, std::move(nttCtx), totalDegree, dim, q1, q2, thres
+    };
+}
+
+
+// Setup CTX for the deterministic (original) protocols, sized by the worst-case error bounds of the
+// circuits with the parameter search of initParamsE (as makeContextE; dcCtxBound = dcCtxBoundPMTDet for
+// FPMT, dcCtxBoundPSIDet for FPSI). The four-argument makeContext above keeps OpenFHE's parameters for the
+// multiplicative depth only (main_misc, Tables 8, 13); those are too small for the deterministic circuits.
+inline DFPSICTX makeContext(
+    uint32_t dim,
+    uint32_t q1,
+    uint32_t q2,
+    double thres,
+    DcCtxBounds (*dcCtxBound)(const BoundParams &, uint32_t),
+    uint32_t spNumItems = 0
+) {
+    uint64_t modulus = pickModulus(q1);
+    uint32_t totalDegree = (1<<q2) + 1;
+    uint32_t reqDepth = lkupReqDepth(totalDegree);
+
+    auto dcOut = [dim, dcCtxBound](const BoundParams &bp) {
+        return dcCtxBound(bp, dim).Bout;
+    };
+    // rotation keys only for FPMT; FPSI uses none
+    FHECTX dcCtx;
+    bool found = false;
+    for (uint64_t t : {modulus, nextModulusForRing(modulus, 16384), nextModulusForRing(modulus, 32768)}) {
+        try {
+            dcCtx = initParamsE(t, 0, dim, dcCtxBound != dcCtxBoundPSIDet, dcOut, "dcCtx (det)");
+            found = true;
+            break;
+        }
+        catch (const std::runtime_error &e) {
+            printf("[det dcCtx] t=%llu: %s\n", (unsigned long long)t, e.what());
+        }
+    }
+    if (!found) {
+        throw std::runtime_error("makeContext: no dcCtx modulus satisfies the deterministic bound");
+    }
+
+    uint32_t dcN = dcCtx.ringDim;
+    uint64_t numChunksDc = spNumItems ? ((uint64_t)spNumItems + dcN - 1) / dcN : 0;
+    auto tcOut = [totalDegree, numChunksDc, dcN](const BoundParams &bp) {
+        if (numChunksDc == 0) { return tcCtxBoundDet(bp, totalDegree).Bout; }
+        uint32_t numChunksTc = (uint32_t)((numChunksDc * dcN + bp.ringDim - 1) / bp.ringDim);
+        return tcCtxBoundSPDet(bp, totalDegree, numChunksTc).Bout;
+    };
+    FHECTX tcCtx = initParamsE(65537, reqDepth, dim, false, tcOut, spNumItems ? "tcCtx (det, SP)" : "tcCtx (det)");
 
     uint32_t n = tcCtx.ringDim << 1;
     NTTCTX nttCtx = NTTCTX(65537, n);
@@ -122,10 +177,11 @@ std::vector<int64_t> recvOPERetrieve(
     const std::vector<Ciphertext<DCRTPoly>> &thress
 );
 
-// Sender
+// Sender (numQuery = 0: FPMT; numQuery > 0: FPSI with numItems sender items)
 PreComputed sendPrecompCircuit (
     DFPSICTX &psictx,
-    uint32_t numItems
+    uint32_t numItems,
+    uint32_t numQuery = 0
 );
 
 std::vector<DiagChunk> sendPreparePMTDB(
@@ -170,7 +226,8 @@ Ciphertext<DCRTPoly> sendOPECompSPFPMT(
 PreComputedE sendPrecompPMTE(
     DFPSICTX &psictx,
     const PreComputed &preComp,
-    const std::vector<PayloadCoeffs> &dbCoeffs
+    const std::vector<PayloadCoeffs> &dbCoeffs,
+    bool withTcRand = true      // false on the sender-privacy path, which does not use tcRand
 );
 
 PreComputedE sendPrecompPSIE(

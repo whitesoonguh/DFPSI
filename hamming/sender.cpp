@@ -5,7 +5,8 @@ namespace hamming {
 // Sender's Behavior
 PreComputed sendPrecompCircuit (
     DFPSICTX &psictx,
-    uint32_t numItems
+    uint32_t numItems,
+    uint32_t numQuery
 ) {
     uint32_t dim = psictx.dim;
     uint32_t thres = psictx.thres;
@@ -14,14 +15,24 @@ PreComputed sendPrecompCircuit (
         psictx.nttCtx, dim, thres
     );
 
-    return fetchCompCircuits(psictx.dcCtx, psictx.tcCtx, lkupTable, numItems);
+    return fetchCompCircuits(psictx.dcCtx, psictx.tcCtx, lkupTable, numItems, numQuery, true);
 }   
+
+PreComputed sendPrecompCircuitSP (
+    DFPSICTX &psictx,
+    uint32_t numItems
+) {
+    std::vector<std::vector<int64_t>> lkupTable = makeLkupCompTableSP(
+        psictx.nttCtx, psictx.dim, psictx.thres
+    );
+    return fetchCompCircuits(psictx.dcCtx, psictx.tcCtx, lkupTable, numItems, 0, false);
+}
 
 std::vector<DiagChunk> sendPreparePMTDB(
     DFPSICTX &psictx,
     const std::vector<std::vector<int64_t>> &data
 ) {
-    return diagEncode(psictx.dcCtx, data);
+    return diagEncode(psictx.dcCtx, polarEncodeDB(data));
 }
 
 std::vector<DenseChunk> sendPreparePSIDB(
@@ -29,14 +40,15 @@ std::vector<DenseChunk> sendPreparePSIDB(
     const std::vector<std::vector<int64_t>> &data,
     uint32_t numQuery
 ) {
-    return denseEncode(psictx.dcCtx, data, numQuery);
+    return denseEncode(psictx.dcCtx, polarEncodeDB(data), numQuery);
 }
 
 
 PreComputedE sendPrecompPMTE(
     DFPSICTX &psictx,
     const PreComputed &preComp,
-    const std::vector<PayloadCoeffs> &dbCoeffs
+    const std::vector<PayloadCoeffs> &dbCoeffs,
+    bool withTcRand
 ) {
     const BoundParams &bp = psictx.dcCtx.randbfvCtx->bp;
     std::vector<LiftedChunk> dcLiftings = sampleChunkErrors(
@@ -44,7 +56,7 @@ PreComputedE sendPrecompPMTE(
     );
     return precompE(
         psictx.dcCtx, psictx.tcCtx, psictx.totalDegree,
-        preComp.compPolys, preComp.shares.size(), std::move(dcLiftings)
+        preComp.compPolys, preComp.shares.size(), std::move(dcLiftings), withTcRand
     );
 }
 
@@ -121,6 +133,39 @@ std::vector<Ciphertext<DCRTPoly>> sendOPEComp(
 }
 
 
+// Sender Privacy Variant (as cosine::sendOPECompSPFPMT)
+Ciphertext<DCRTPoly> sendOPECompSPFPMT(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    std::vector<std::vector<Plaintext>> &coeffs
+) {
+    FHECTX &tcCtx = ctx.tcCtx;
+    std::vector<Ciphertext<DCRTPoly>> thress = sendOPEComp(ctx, seeds, coeffs);
+
+    Ciphertext<DCRTPoly> ret = thress[0];
+    for (uint32_t i = 1; i < thress.size(); i++) {
+        tcCtx.cc->EvalAddInPlace(ret, thress[i]);
+    }
+
+    // Rotation and Add Technique
+    Ciphertext<DCRTPoly> _tmp;
+    for (uint32_t i = 1; i < tcCtx.ringDim; i<<=1) {
+        _tmp = tcCtx.cc->EvalRotate(ret, i);
+        tcCtx.cc->EvalAddInPlace(ret, _tmp);
+    }
+
+    // Random masking
+    uint32_t prime = tcCtx.modulus;
+    std::uniform_int_distribution<int64_t> dist(
+        -(int64_t)(prime/2), (int64_t)(prime/2)
+    );
+    int64_t r;
+    do { r = dist(PseudoRandomNumberGenerator::GetPRNG()); } while (r == 0);   // r != 0
+    Plaintext _ptxt = tcCtx.cc->MakePackedPlaintext(std::vector<int64_t>(tcCtx.ringDim, r));
+    ret = tcCtx.cc->EvalMult(ret, _ptxt);
+    return ret;
+}
+
 std::vector<Ciphertext<DCRTPoly>> sendPMTDistCompE(
     DFPSICTX &psictx,
     const PreComputedE &preCompE,
@@ -149,6 +194,16 @@ std::vector<Ciphertext<DCRTPoly>> sendOPECompE(
 }
 
 
+Ciphertext<DCRTPoly> sendOPECompSPFPMTE(
+    DFPSICTX &ctx,
+    std::vector<OPESeed> &seeds,
+    const PreComputedE &preCompE,
+    const PreComputedSPE &preCompSPE,
+    std::vector<std::vector<Plaintext>> &coeffs
+) {
+    return opeCompSP_E(ctx.tcCtx, seeds, preCompE.tcLiftings, coeffs, preCompSPE);
+}
+
 // Naive Computation without OPE in an E2E manner
 
 // Helper
@@ -165,7 +220,7 @@ Ciphertext<DCRTPoly> _evalThresPolyNaive(
     return ctx.cc->EvalMultMany(_tmp);
 }
 
-// Constants c_i of the factors (dist - c_i), i < thres
+// Constants c_i = d - 2i of the factors (dist - c_i), i < thres: P of Section 6.1
 std::vector<Plaintext> _naiveThresPlaintexts(
     FHECTX &ctx,
     uint32_t thres
@@ -174,7 +229,7 @@ std::vector<Plaintext> _naiveThresPlaintexts(
     for (uint32_t i = 0; i < thres; i++) {
         std::vector<int64_t> _tmp(
             ctx.ringDim,
-            (ctx.dim - thres  - 2 * (int32_t)(i)) % ctx.modulus
+            ((int64_t)ctx.dim - 2 * (int64_t)i) % (int64_t)ctx.modulus
         ); 
         packedThres[i] = ctx.cc->MakePackedPlaintext(_tmp);
     }

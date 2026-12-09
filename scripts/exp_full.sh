@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 #
-# All experiments of the revision on one machine with the randomized-BFV ([HMS25]) version
-# (VARIANTS="rand"), REPS repetitions each.
+# All experiments of the paper on one machine with the randomized-BFV ([HMS25]) version,
+# REPS repetitions each.
 #
-#   scripts/run_revision.sh                 # everything, results under $OUT
-#   DRYRUN=1 scripts/run_revision.sh        # planned runs per step only
-#   STEPS="ham cos" REPS=3 scripts/run_revision.sh
+#   scripts/exp_full.sh                 # everything, results under $OUT
+#   DRYRUN=1 scripts/exp_full.sh        # planned runs per step only
+#   STEPS="ham cos" REPS=3 scripts/exp_full.sh
 #
 # Steps (STEPS, default all, in this order):
 #   misc     main_misc (Bench #1-#4: Tables 8, 13, 14) and main_misc rand (randomized contexts:
 #            parameters and key generation time), each with MISC_THREADS (default "1 48")
 #   ham      Hamming axes n d tau (Fig. 5a, Tables 9-11), cmp_fpmt cmp_fpsi (Tables 4, 5, 15, 16),
-#            app1 (Table 6a upper), abl (Table 2), mt with SCALE_THREADS (Table 3)
+#            app1 (Table 6a upper), sp (sender privacy), abl (Table 2), mt with SCALE_THREADS (Table 3)
 #   cos      cosine axes n (Fig. 5b, Table 12), cmp_fpmt cmp_fpsi (Tables 6, 17), bio (Table 6a
 #            lower), sp (Table 18), mt with SCALE_THREADS (Table 3)
 # Each step writes <step>/metrics.csv and, through scripts/summarize.py, <step>/summary.csv
 # (mean/std over REPS, LAN and WAN end-to-end latency). Re-running with the same OUT skips the
 # runs that already finished (FORCE=1 reruns them).
 #
-# Env: OUT, STEPS, REPS (1), VARIANTS ("rand"), MISC_THREADS ("1 48"),
+# Env: OUT, STEPS, REPS (1), MISC_THREADS ("1 48"),
 #      SCALE_THREADS ("1 4 8 16 32 48"), TIMEOUT, DRYRUN, FORCE
 
 set -uo pipefail
@@ -26,10 +26,9 @@ set -uo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 
-OUT=${OUT:-$ROOT/results/REVISION_$(date +%Y%m%d-%H%M%S)}
+OUT=${OUT:-$ROOT/results/exp_full_$(date +%Y%m%d-%H%M%S)}
 STEPS=${STEPS:-"misc ham cos"}
 export REPS=${REPS:-1}
-export VARIANTS=${VARIANTS:-"rand"}
 MISC_THREADS=${MISC_THREADS:-"1 48"}
 SCALE_THREADS=${SCALE_THREADS:-"1 4 8 16 32 48"}
 DRYRUN=${DRYRUN:-0}
@@ -66,7 +65,6 @@ METRIC_COLS=$(awk -v header=1 -f "$SCRIPT_DIR/parse_metrics.awk" /dev/null)
 ham_body() {
 
   BIN=$ROOT/build/main_ham
-  OUTDIR=${OUTDIR:-$ROOT/results/HAMMING_$(date +%Y%m%d-%H%M%S)}
 
   REPS=${REPS:-1}
   TIMEOUT=${TIMEOUT:-14400}
@@ -78,10 +76,12 @@ ham_body() {
   THREADS_71=${THREADS_71:-"1"}
   THREADS_72=${THREADS_72:-"1 48"}
   THREADS_73=${THREADS_73:-"48"}
+  THREADS_SP=${THREADS_SP:-"1"}
 
   threads_for() {
     case "$1" in
       n|d|tau|abl)        echo "$THREADS_71" ;;
+      sp)                 echo "$THREADS_SP" ;;
       cmp_fpmt|cmp_fpsi)  echo "$THREADS_72" ;;
       mt)                 echo "$SCALE_THREADS" ;;
       app1)               echo "$THREADS_73" ;;
@@ -89,22 +89,12 @@ ham_body() {
     esac
   }
 
-  AXES=${AXES:-"n d tau cmp_fpmt cmp_fpsi mt app1 abl"}
+  AXES=${AXES:-"n d tau cmp_fpmt cmp_fpsi mt app1 sp abl"}
 
-  # 0: FPMT ours | 1: FPMT naive | 2: FPSI ours | 3: FPSI naive
-  # (randomized counterparts of 0 | 1 | 2: 4 | 6 | 5, see VARIANTS)
+  # main_ham modes (randomized BFV): 0 FPMT ours | 1 FPSI ours | 2 FPMT naive | 3 FPMT ours with
+  # sender privacy
   # Section 7.1 sweeps are single-query (FPMT); the other axes carry their own mode.
   SWEEP_MODE=${SWEEP_MODE:-0}
-
-  # orig: the modes above | rand: their randomized-BFV counterparts
-  VARIANTS=${VARIANTS:-"rand"}
-
-  variant_mode() {   # variant mode -> mode to run (empty: no such variant)
-    case "$1" in
-      orig) echo "$2" ;;
-      rand) case "$2" in 0) echo 4 ;; 1) echo 6 ;; 2) echo 5 ;; esac ;;
-    esac
-  }
 
   LOG2N=${LOG2N:-"14 15 16 17 18 19 20"}
   DLIST=${DLIST:-"64 128 256 512 1024"}
@@ -135,34 +125,28 @@ ham_body() {
   APP1_D=${APP1_D:-256}
   APP1_TLIST=${APP1_TLIST:-"79 86"}
 
+  # Sender privacy (FPMT): the proposed protocol (mode 0) and its sender-privacy variant (mode 3)
+  # at the Application 1 dimension and thresholds
+  SP_N=${SP_N:-1048576}
+  SP_D=${SP_D:-$APP1_D}
+  SP_TLIST=${SP_TLIST:-$APP1_TLIST}
+
   # Table 2, ablation on decoupling (Hamming FPMT, d = D_FIX)
   ABL_N=${ABL_N:-65536}
   ABL_TLIST=${ABL_TLIST:-"4 8 16 32 64 128"}
-  ABL_NAIVE=${ABL_NAIVE:-1}           # 1: the naive protocol (mode 1) once per tau
+  ABL_NAIVE=${ABL_NAIVE:-1}           # 1: the naive protocol (mode 2) once per tau
 
   mode_name() {
     case "$1" in
-      0) echo fpmt_ours ;; 1) echo fpmt_naive ;;
-      2) echo fpsi_ours ;; 3) echo fpsi_naive ;;
-      4) echo fpmt_ours_rand ;; 5) echo fpsi_ours_rand ;; 6) echo fpmt_naive_rand ;; *) echo unknown ;;
+      0) echo fpmt_ours_rand ;; 1) echo fpsi_ours_rand ;; 2) echo fpmt_naive_rand ;;
+      3) echo fpmt_sp_rand ;; *) echo unknown ;;
     esac
   }
 
   log2of() { awk -v n="$1" 'BEGIN{ printf "%g", log(n)/log(2) }'; }
 
-  [[ -x "$BIN" ]] || { echo "binary not found or not executable: $BIN" >&2; exit 1; }
-
-  RAW="$OUTDIR/raw"; CSV="$OUTDIR/metrics.csv"
-  FAIL="$OUTDIR/failures.txt"; AWKF="$OUTDIR/parse_metrics.awk"
-  mkdir -p "$RAW"
-
-  cp "$SCRIPT_DIR/parse_metrics.awk" "$AWKF"
-
-  [[ -f "$CSV" ]] || echo "axis,mode,mode_name,numItem,log2N,numQuery,dim,thres,threads,rep,status,rc,wall_s,$METRIC_COLS" > "$CSV"
-  : > "$FAIL"
 
   TOTAL=0; DONE=0
-  NVAR=$(set -- $VARIANTS; echo $#)
   count_axis() {
     local ax=$1
     local nthr; nthr=$(set -- $(threads_for "$ax"); echo $#)
@@ -174,15 +158,26 @@ ham_body() {
       cmp_fpsi) set -- $CMP_FPSI_MN ;;
       mt)       set -- $MT_TLIST    ;;
       app1)     set -- $APP1_TLIST  ;;
+      sp)       set -- $SP_TLIST $SP_TLIST ;;   # modes 0 and 3 per tau
       abl)      set -- $(for t in $ABL_TLIST; do echo "$t"
                              [[ "$ABL_NAIVE" == "1" ]] && echo "${t}naive"; done) ;;
       *) return ;;
     esac
-    TOTAL=$((TOTAL + $# * REPS * nthr * NVAR))
+    TOTAL=$((TOTAL + $# * REPS * nthr))
   }
   for ax in $AXES; do count_axis "$ax"; done
-  echo "planned runs: $TOTAL   axes: $AXES   variants: $VARIANTS   ->  $OUTDIR"
+  echo "planned runs: $TOTAL   axes: $AXES   ->  $OUTDIR"
   [[ "$DRYRUN" != "0" ]] && exit 0
+  [[ -x "$BIN" ]] || { echo "binary not found or not executable: $BIN" >&2; exit 1; }
+
+  RAW="$OUTDIR/raw"; CSV="$OUTDIR/metrics.csv"
+  FAIL="$OUTDIR/failures.txt"; AWKF="$OUTDIR/parse_metrics.awk"
+  mkdir -p "$RAW"
+
+  cp "$SCRIPT_DIR/parse_metrics.awk" "$AWKF"
+
+  [[ -f "$CSV" ]] || echo "axis,mode,mode_name,numItem,log2N,numQuery,dim,thres,threads,rep,status,rc,wall_s,$METRIC_COLS" > "$CSV"
+  : > "$FAIL"
 
   run_one() {   # axis numItem log2n dim thres rep nthr mode numQuery
     [[ "$ABORT" == "1" ]] && return
@@ -213,16 +208,6 @@ ham_body() {
         -f "$AWKF" "$log" >> "$CSV"
   }
 
-  run_var() {   # same arguments as run_one; runs every variant in VARIANTS of the given mode
-    local v m
-    for v in $VARIANTS; do
-      [[ "$ABORT" == "1" ]] && return
-      m=$(variant_mode "$v" "$8")
-      if [[ -z "$m" ]]; then echo "no $v variant of mode $8, skipped" >&2; continue; fi
-      run_one "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$m" "$9"
-    done
-  }
-
   for ax in $AXES; do
     [[ "$ABORT" == "1" ]] && break
     for rep in $(seq 1 "$REPS"); do
@@ -233,51 +218,58 @@ ham_body() {
           n)
             for k in $LOG2N; do
               [[ "$ABORT" == "1" ]] && break
-              run_var n $((1 << k)) "$k" "$D_FIX" "$T_FIX" "$rep" "$nthr" "$SWEEP_MODE" 1
+              run_one n $((1 << k)) "$k" "$D_FIX" "$T_FIX" "$rep" "$nthr" "$SWEEP_MODE" 1
             done ;;
           d)
             for d in $DLIST; do
               [[ "$ABORT" == "1" ]] && break
               tau=$(( d * TAU_NUM / TAU_DEN ))
               lg=$(log2of "$N_FIX")
-              run_var d "$N_FIX" "$lg" "$d" "$tau" "$rep" "$nthr" "$SWEEP_MODE" 1
+              run_one d "$N_FIX" "$lg" "$d" "$tau" "$rep" "$nthr" "$SWEEP_MODE" 1
             done ;;
           tau)
             for t in $TLIST; do
               [[ "$ABORT" == "1" ]] && break
               lg=$(log2of "$N_FIX")
-              run_var tau "$N_FIX" "$lg" "$D_FIX" "$t" "$rep" "$nthr" "$SWEEP_MODE" 1
+              run_one tau "$N_FIX" "$lg" "$D_FIX" "$t" "$rep" "$nthr" "$SWEEP_MODE" 1
             done ;;
           cmp_fpmt)
             for n in $CMP_FPMT_N; do
               [[ "$ABORT" == "1" ]] && break
               lg=$(log2of "$n")
-              run_var cmp_fpmt "$n" "$lg" "$CMP_FPMT_D" "$CMP_FPMT_T" "$rep" "$nthr" 0 1
+              run_one cmp_fpmt "$n" "$lg" "$CMP_FPMT_D" "$CMP_FPMT_T" "$rep" "$nthr" 0 1
             done ;;
           cmp_fpsi)
             for mn in $CMP_FPSI_MN; do
               [[ "$ABORT" == "1" ]] && break
               lg=$(log2of "$mn")
-              run_var cmp_fpsi "$mn" "$lg" "$CMP_FPSI_D" "$CMP_FPSI_T" "$rep" "$nthr" 2 "$mn"
+              run_one cmp_fpsi "$mn" "$lg" "$CMP_FPSI_D" "$CMP_FPSI_T" "$rep" "$nthr" 1 "$mn"
             done ;;
           mt)
             for t in $MT_TLIST; do
               [[ "$ABORT" == "1" ]] && break
               lg=$(log2of "$MT_N")
-              run_var mt "$MT_N" "$lg" "$D_FIX" "$t" "$rep" "$nthr" 0 1
+              run_one mt "$MT_N" "$lg" "$D_FIX" "$t" "$rep" "$nthr" 0 1
             done ;;
           app1)
             for t in $APP1_TLIST; do
               [[ "$ABORT" == "1" ]] && break
               lg=$(log2of "$APP1_N")
-              run_var app1 "$APP1_N" "$lg" "$APP1_D" "$t" "$rep" "$nthr" 0 1
+              run_one app1 "$APP1_N" "$lg" "$APP1_D" "$t" "$rep" "$nthr" 0 1
+            done ;;
+          sp)
+            for t in $SP_TLIST; do
+              [[ "$ABORT" == "1" ]] && break
+              lg=$(log2of "$SP_N")
+              run_one sp "$SP_N" "$lg" "$SP_D" "$t" "$rep" "$nthr" 0 1
+              run_one sp "$SP_N" "$lg" "$SP_D" "$t" "$rep" "$nthr" 3 1
             done ;;
           abl)
             for t in $ABL_TLIST; do
               [[ "$ABORT" == "1" ]] && break
               lg=$(log2of "$ABL_N")
-              run_var abl "$ABL_N" "$lg" "$D_FIX" "$t" "$rep" "$nthr" 0 1
-              [[ "$ABL_NAIVE" == "1" ]] && run_var abl "$ABL_N" "$lg" "$D_FIX" "$t" "$rep" "$nthr" 1 1
+              run_one abl "$ABL_N" "$lg" "$D_FIX" "$t" "$rep" "$nthr" 0 1
+              [[ "$ABL_NAIVE" == "1" ]] && run_one abl "$ABL_N" "$lg" "$D_FIX" "$t" "$rep" "$nthr" 2 1
             done ;;
           *) echo "unknown axis: $ax" >&2 ;;
         esac
@@ -298,7 +290,6 @@ ham_body() {
 cos_body() {
 
   BIN=$ROOT/build/main_cos
-  OUTDIR=${OUTDIR:-$ROOT/results/COSINE_$(date +%Y%m%d-%H%M%S)}
 
   REPS=${REPS:-1}
   TIMEOUT=${TIMEOUT:-14400}
@@ -325,20 +316,9 @@ cos_body() {
 
   AXES=${AXES:-"n cmp_fpmt cmp_fpsi mt bio sp"}
 
-  # 0: FPMT ours | 1: FPSI ours | 2: FPMT ours with sender privacy
-  # (randomized counterparts: 3 | 4 | 5, see VARIANTS)
+  # main_cos modes (randomized BFV): 0 FPMT ours | 1 FPSI ours | 2 FPMT ours with sender privacy
   # The axis n sweep is single-query (FPMT); the other axes carry their own mode.
   SWEEP_MODE=${SWEEP_MODE:-0}
-
-  # orig: the modes above | rand: their randomized-BFV counterparts
-  VARIANTS=${VARIANTS:-"rand"}
-
-  variant_mode() {   # variant mode -> mode to run (empty: no such variant)
-    case "$1" in
-      orig) echo "$2" ;;
-      rand) case "$2" in 0) echo 3 ;; 1) echo 4 ;; 2) echo 5 ;; esac ;;
-    esac
-  }
 
   # quantization precisions, q1:q2
   QPAIRS=${QPAIRS:-"11:5 15:5 11:8 15:8"}
@@ -351,7 +331,8 @@ cos_body() {
   CMP_N=${CMP_N:-65536}            # FPMT: (M,N) = (1, CMP_N)
   CMP_MN=${CMP_MN:-256}            # FPSI: M = N = CMP_MN
 
-  # Sec 7.3 Table multithread (cosine columns)
+  # Sec 7.3 Table multithread (cosine columns): (n1, n2) = (11, 5), (15, 5), (15, 8) as in Table 3
+  MT_QPAIRS=${MT_QPAIRS:-"11:5 15:5 15:8"}
   MT_N=${MT_N:-1048576}
 
   # Sec 7.3 Application 2 (biometric authentication)
@@ -363,13 +344,32 @@ cos_body() {
 
   mode_name() {
     case "$1" in
-      0) echo fpmt_ours ;; 1) echo fpsi_ours ;; 2) echo fpmt_sp ;;
-      3) echo fpmt_ours_rand ;; 4) echo fpsi_ours_rand ;; 5) echo fpmt_sp_rand ;; *) echo unknown ;;
+      0) echo fpmt_ours_rand ;; 1) echo fpsi_ours_rand ;; 2) echo fpmt_sp_rand ;; *) echo unknown ;;
     esac
   }
 
   log2of() { awk -v n="$1" 'BEGIN{ printf "%g", log(n)/log(2) }'; }
 
+
+  NPAIR=$(set -- $QPAIRS; echo $#)
+  NMTPAIR=$(set -- $MT_QPAIRS; echo $#)
+  NBIOPAIR=$(set -- $BIO_QPAIRS; echo $#)
+  NLOG2N=$(set -- $LOG2N; echo $#)
+
+  TOTAL=0; DONE=0
+  for ax in $AXES; do
+    nthr=$(set -- $(threads_for "$ax"); echo $#)
+    case "$ax" in
+      n)        TOTAL=$((TOTAL + NLOG2N * NPAIR * REPS * nthr)) ;;
+      cmp_fpmt) TOTAL=$((TOTAL + NPAIR * REPS * nthr)) ;;
+      cmp_fpsi) TOTAL=$((TOTAL + NPAIR * REPS * nthr)) ;;
+      mt)       TOTAL=$((TOTAL + NMTPAIR * REPS * nthr)) ;;
+      bio)      TOTAL=$((TOTAL + NBIOPAIR * REPS * nthr)) ;;
+      sp)       TOTAL=$((TOTAL + 2 * NPAIR * REPS * nthr)) ;;
+    esac
+  done
+  echo "planned runs: $TOTAL   axes: $AXES   ->  $OUTDIR"
+  [[ "$DRYRUN" != "0" ]] && exit 0
   [[ -x "$BIN" ]] || { echo "binary not found or not executable: $BIN" >&2; exit 1; }
 
   RAW="$OUTDIR/raw"; CSV="$OUTDIR/metrics.csv"
@@ -380,27 +380,6 @@ cos_body() {
 
   [[ -f "$CSV" ]] || echo "axis,mode,mode_name,numItem,log2N,numQuery,dim,q1,q2,thres,threads,rep,status,rc,wall_s,$METRIC_COLS" > "$CSV"
   : > "$FAIL"
-
-  NPAIR=$(set -- $QPAIRS; echo $#)
-  NBIOPAIR=$(set -- $BIO_QPAIRS; echo $#)
-  NLOG2N=$(set -- $LOG2N; echo $#)
-  NVAR=$(set -- $VARIANTS; echo $#)
-
-  TOTAL=0; DONE=0
-  for ax in $AXES; do
-    nthr=$(set -- $(threads_for "$ax"); echo $#)
-    case "$ax" in
-      n)        TOTAL=$((TOTAL + NLOG2N * NPAIR * REPS * nthr)) ;;
-      cmp_fpmt) TOTAL=$((TOTAL + NPAIR * REPS * nthr)) ;;
-      cmp_fpsi) TOTAL=$((TOTAL + NPAIR * REPS * nthr)) ;;
-      mt)       TOTAL=$((TOTAL + NPAIR * REPS * nthr)) ;;
-      bio)      TOTAL=$((TOTAL + NBIOPAIR * REPS * nthr)) ;;
-      sp)       TOTAL=$((TOTAL + 2 * NPAIR * REPS * nthr)) ;;
-    esac
-  done
-  TOTAL=$((TOTAL * NVAR))
-  echo "planned runs: $TOTAL   axes: $AXES   variants: $VARIANTS   ->  $OUTDIR"
-  [[ "$DRYRUN" != "0" ]] && exit 0
 
   run_one() {   # axis numItem log2n dim q1 q2 rep nthr mode numQuery
     [[ "$ABORT" == "1" ]] && return
@@ -431,16 +410,6 @@ cos_body() {
         -f "$AWKF" "$log" >> "$CSV"
   }
 
-  run_var() {   # same arguments as run_one; runs every variant in VARIANTS of the given mode
-    local v m
-    for v in $VARIANTS; do
-      [[ "$ABORT" == "1" ]] && return
-      m=$(variant_mode "$v" "$9")
-      if [[ -z "$m" ]]; then echo "no $v variant of mode $9, skipped" >&2; continue; fi
-      run_one "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$m" "${10}"
-    done
-  }
-
   for ax in $AXES; do
     [[ "$ABORT" == "1" ]] && break
     for rep in $(seq 1 "$REPS"); do
@@ -454,7 +423,7 @@ cos_body() {
               q1=${pair%%:*}; q2=${pair##*:}
               for k in $LOG2N; do
                 [[ "$ABORT" == "1" ]] && break
-                run_var n $((1 << k)) "$k" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" "$SWEEP_MODE" 1
+                run_one n $((1 << k)) "$k" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" "$SWEEP_MODE" 1
               done
             done ;;
           cmp_fpmt)
@@ -462,36 +431,36 @@ cos_body() {
               [[ "$ABORT" == "1" ]] && break
               q1=${pair%%:*}; q2=${pair##*:}
               lg=$(log2of "$CMP_N")
-              run_var cmp_fpmt "$CMP_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
+              run_one cmp_fpmt "$CMP_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
             done ;;
           cmp_fpsi)
             for pair in $QPAIRS; do
               [[ "$ABORT" == "1" ]] && break
               q1=${pair%%:*}; q2=${pair##*:}
               lg=$(log2of "$CMP_MN")
-              run_var cmp_fpsi "$CMP_MN" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 1 "$CMP_MN"
+              run_one cmp_fpsi "$CMP_MN" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 1 "$CMP_MN"
             done ;;
           mt)
-            for pair in $QPAIRS; do
+            for pair in $MT_QPAIRS; do
               [[ "$ABORT" == "1" ]] && break
               q1=${pair%%:*}; q2=${pair##*:}
               lg=$(log2of "$MT_N")
-              run_var mt "$MT_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
+              run_one mt "$MT_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
             done ;;
           bio)
             for pair in $BIO_QPAIRS; do
               [[ "$ABORT" == "1" ]] && break
               q1=${pair%%:*}; q2=${pair##*:}
               lg=$(log2of "$BIO_N")
-              run_var bio "$BIO_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
+              run_one bio "$BIO_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
             done ;;
           sp)
             for pair in $QPAIRS; do
               [[ "$ABORT" == "1" ]] && break
               q1=${pair%%:*}; q2=${pair##*:}
               lg=$(log2of "$SP_N")
-              run_var sp "$SP_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
-              run_var sp "$SP_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 2 1
+              run_one sp "$SP_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 0 1
+              run_one sp "$SP_N" "$lg" "$D_FIX" "$q1" "$q2" "$rep" "$nthr" 2 1
             done ;;
           *) echo "unknown axis: $ax" >&2 ;;
         esac
@@ -510,8 +479,8 @@ cos_body() {
 
 install_trap
 
-mkdir -p "$OUT"
-echo "results -> $OUT   steps: $STEPS   variants: $VARIANTS   reps: $REPS"
+[[ "$DRYRUN" == "0" ]] && mkdir -p "$OUT"
+echo "results -> $OUT   steps: $STEPS   reps: $REPS"
 
 step() {   # step body [VAR=value ...]: runs the body in a subshell with OUTDIR=$OUT/<step>
   local name=$1 fn=$2; shift 2
@@ -540,7 +509,7 @@ for step in $STEPS; do
         run_guarded "$OUT/misc/main_misc_rand_${t}T.log" env OMP_NUM_THREADS=$t "$ROOT/build/main_misc" rand
         echo "main_misc rand ${t}T: $(run_status) rc=$RUN_RC"
       done ;;
-    ham)     step ham ham_body AXES="n d tau cmp_fpmt cmp_fpsi app1 abl mt" ;;
+    ham)     step ham ham_body AXES="n d tau cmp_fpmt cmp_fpsi app1 sp abl mt" ;;
     cos)     step cos cos_body AXES="n cmp_fpmt cmp_fpsi bio sp mt" ;;
     *) echo "unknown step: $step" >&2 ;;
   esac

@@ -75,3 +75,65 @@ TcCtxBoundsSP tcCtxBoundSP(
     ret.Bout = B;
     return ret;
 }
+
+
+double boundPMultDet(
+    const BoundParams &bp,
+    double B
+) {
+    return (double)bp.ringDim * (double)(bp.modulus / 2) * B;
+}
+
+DcCtxBounds dcCtxBoundPMTDet(
+    const BoundParams &bp,
+    uint32_t dim
+) {
+    DcCtxBounds ret;
+    ret.Bin = boundFresh(bp) + boundKeySwitch(bp);
+    ret.Bout = dim * boundPMultDet(bp, ret.Bin);
+    return ret;
+}
+
+DcCtxBounds dcCtxBoundPSIDet(
+    const BoundParams &bp,
+    uint32_t dim
+) {
+    DcCtxBounds ret;
+    ret.Bin = boundFresh(bp);
+    ret.Bout = dim * boundPMultDet(bp, ret.Bin);
+    return ret;
+}
+
+// The giant-step products carry the sender's coefficients: worst-case expansion n and key switching
+TcCtxBounds tcCtxBoundDet(
+    const BoundParams &bp,
+    uint32_t totalDegree
+) {
+    TcCtxBounds ret;
+    OPEPlan plan = opePlan(totalDegree);
+    uint32_t babyDegree = plan.babyDegree;
+    uint32_t giantDegree = plan.giantDegree;
+    ret.Bbaby = _boundPowers(bp, extPowersDepth(plan.babyExpons, plan.babyTarget));
+    ret.Bgiant = _boundPowers(bp, giantDegree ? extPowersDepth(plan.giantExpons, giantDegree) : 0);
+    ret.Bin = babyDegree * boundPMultDet(bp, ret.Bbaby);
+    ret.Bout = ret.Bin + giantDegree * std::max(
+        boundMult(bp, ret.Bin, ret.Bgiant, (double)bp.ringDim, boundProd(bp)), boundPMultDet(bp, ret.Bgiant)
+    );
+    return ret;
+}
+
+// Rotations of data-dependent ciphertexts: worst-case key switching; r is a constant polynomial
+TcCtxBoundsSP tcCtxBoundSPDet(
+    const BoundParams &bp,
+    uint32_t totalDegree,
+    uint32_t numChunks
+) {
+    TcCtxBoundsSP ret;
+    ret.Bsum = numChunks * tcCtxBoundDet(bp, totalDegree).Bout;
+    double B = ret.Bsum;
+    for (uint32_t i = 1; i < bp.ringDim; i <<= 1) {
+        B = B + (B + boundProd(bp));
+    }
+    ret.Bout = (double)(bp.modulus / 2) * B;
+    return ret;
+}

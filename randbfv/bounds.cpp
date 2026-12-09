@@ -47,6 +47,9 @@ BoundParams boundParams(const ContextSpec &spec) {
     bp.digitBits = BV_DIGIT_BITS;
     bp.sigmaErr = OPENFHE_STD_DEV * std::sqrt(2.0 * M_PI);
     bp.nc = spec.nc;
+    // smallest K with 2n e^{-pi (K - 1/2)^2} <= 2^-logInvEps at this ring dimension (n = 16384 needs 5.515)
+    double kTail = 0.5 + std::sqrt((spec.nc.logInvEps + std::log2(2.0 * spec.ringDim)) * std::log(2.0) / M_PI);
+    bp.nc.K = std::max(spec.nc.K, kTail);
     double q0Bits = std::log2((double)spec.modulus) + std::log2((double)q0CofactorFor(spec.modulus, spec.ringDim));
     bp.logQ = q0Bits + (double)spec.numPrimes * spec.primeBits;
     bp.logDelta = bp.logQ - std::log2((double)spec.modulus);
